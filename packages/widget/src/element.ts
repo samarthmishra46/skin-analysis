@@ -23,7 +23,12 @@ import { Api, ApiError, getAnonId, type PublicScan } from "./api";
 import { CameraCapture, CaptureError, fromUpload, type CapturedPhoto } from "./capture";
 import { COPY, NOTICE_VERSION } from "./copy";
 import { h } from "./dom";
-import { loadLandmarker, mediaPipeAssets, type Landmarker } from "./mediapipe";
+import {
+  loadLandmarker,
+  mediaPipeAssets,
+  ScannerUnavailableError,
+  type Landmarker,
+} from "./mediapipe";
 import { renderResults } from "./results";
 import { renderRoutine } from "./routine";
 import { ScanAnimation } from "./scan-animation";
@@ -483,6 +488,9 @@ export class SkinScanElement extends HTMLElement {
       } catch (e) {
         if (e instanceof CaptureError) {
           stageSlot.replaceChildren(h("div", { class: "warn" }, e.message));
+        } else if (e instanceof ScannerUnavailableError) {
+          stageSlot.replaceChildren(h("div", { class: "error", role: "alert" }, e.message));
+          uploadBtn.setAttribute("disabled", ""); // uploads need the same face detector
         } else {
           stageSlot.replaceChildren(
             h(

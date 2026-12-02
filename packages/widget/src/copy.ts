@@ -25,6 +25,10 @@ export const COPY = {
   cameraDenied: "Camera access is off. You can upload a photo instead.",
   loadingCamera: "Starting camera…",
   loadingModel: "Getting ready…",
+  noWebGl:
+    "This browser can't run the face scanner because graphics acceleration (WebGL) is turned off. Turn it on in your browser settings, or open this page on your phone.",
+  scannerTimeout:
+    "The face scanner is taking too long to load. Check your connection and try again.",
   analysing: "Analysing your skin…",
   resultsTitle: "Your skin analysis",
   overall: "Skin score",

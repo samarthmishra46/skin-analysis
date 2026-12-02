@@ -5,6 +5,7 @@
 
 import type * as Vision from "@mediapipe/tasks-vision";
 import type { FaceLandmarker, FaceLandmarkerResult } from "@mediapipe/tasks-vision";
+import { COPY } from "./copy";
 
 export const MEDIAPIPE_VERSION = "1.2.3";
 
@@ -39,16 +40,45 @@ export interface Landmarker {
   tessellation: { start: number; end: number }[];
 }
 
+/** The scanner can't run here; the message is shopper-facing. */
+export class ScannerUnavailableError extends Error {}
+
+/** MediaPipe needs WebGL2 to read frames, even with the CPU delegate (it hangs or throws without). */
+export function hasWebGl2(): boolean {
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
+}
+
+/** Per asset source: bundle + wasm + model download on a slow mobile connection. */
+export const SOURCE_TIMEOUT_MS = 45_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new ScannerUnavailableError(COPY.scannerTimeout)), ms);
+    p.then(
+      (v) => (clearTimeout(t), resolve(v)),
+      (e: unknown) => (clearTimeout(t), reject(e)),
+    );
+  });
+}
+
 let loading: Promise<Landmarker> | null = null;
 
-/** Try asset sources in order (self-hosted first, public CDN as fallback). */
-export function loadLandmarker(sources: MediaPipeAssets | MediaPipeAssets[]): Promise<Landmarker> {
+/** Try asset sources in order (self-hosted first, public CDN as fallback). Never hangs forever. */
+export function loadLandmarker(
+  sources: MediaPipeAssets | MediaPipeAssets[],
+  timeoutMs = SOURCE_TIMEOUT_MS,
+): Promise<Landmarker> {
   const list = Array.isArray(sources) ? sources : [sources];
+  if (!hasWebGl2()) return Promise.reject(new ScannerUnavailableError(COPY.noWebGl));
   loading ??= (async () => {
     let lastError: unknown;
     for (const assets of list) {
       try {
-        return await createLandmarker(assets);
+        return await withTimeout(createLandmarker(assets), timeoutMs);
       } catch (err) {
         lastError = err;
       }
