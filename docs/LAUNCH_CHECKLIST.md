@@ -50,7 +50,7 @@ Status legend: ✅ done in code · ⏳ needs you (account, key, content or decis
 
 ## 6. Infrastructure
 
-- ✅ Web: Vercel (`apps/web/vercel.json` schedules `/api/cron/enrich` every 15 min and `/api/cron/purge-images` daily; Vercel sends `CRON_SECRET`). Build runs `sync-mediapipe` (self-hosted assets) then `next build`.
+- ✅ Web: Vercel (`apps/web/vercel.json` schedules `/api/cron/purge-images` at 03:00 and `/api/cron/enrich` at 03:30 UTC, both daily because Hobby allows crons at most once a day and fires them anywhere within the hour; Vercel sends `CRON_SECRET`. On Pro, set enrich back to `*/15 * * * *`). Build runs `sync-mediapipe` (self-hosted assets) then `next build`.
 - [ ] ⏳ Shopify app host (Fly.io / Render / Vercel): build `pnpm install && pnpm --filter @repo/shopify build`, start `pnpm --filter @repo/shopify start`; env from `.env.example`. Schedule `/cron/reconcile` (nightly) and `/cron/usage` (hourly) with `Authorization: Bearer $CRON_SECRET`.
 - [ ] ⏳ CDN/custom domain for `widget.js` (`https://cdn.yourdomain/widget.js`) if you don't want to serve it from the app domain.
 - ✅ Load test: 50 concurrent shoppers completed 50/50 against a production build (mock analysis) — re-run with the real model to size rate limits and Anthropic tier: `pnpm --filter @repo/web load-test <url> 50`.

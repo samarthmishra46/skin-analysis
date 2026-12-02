@@ -5,7 +5,9 @@ export const maxDuration = 300;
 
 /**
  * Safety net for enrichment (crash mid-batch, model outage): tags any product whose tags are
- * missing or stale. Schedule every 10–15 min (Vercel Cron) with Authorization: Bearer CRON_SECRET.
+ * missing or stale. Normal tagging runs right after each catalog sync (`after()`), so this only
+ * catches leftovers. Daily on Vercel Hobby (crons max once/day); every 10–15 min is better on Pro
+ * or an external scheduler. Authorization: Bearer CRON_SECRET.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;

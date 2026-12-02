@@ -264,7 +264,8 @@ pnpm --filter @repo/core test # one package
   if preferred (npm was unreachable when this was built).
 - Legal pages `/privacy` and `/terms` are DRAFTS for lawyer review.
 - Load test: `pnpm --filter @repo/web load-test <url> 50` (50/50 passed on a production build in
-  mock mode). Vercel crons in `apps/web/vercel.json`. Launch steps: `docs/LAUNCH_CHECKLIST.md`.
+  mock mode). Vercel crons in `apps/web/vercel.json`, both **daily** (Vercel Hobby
+  allows at most one run per day per cron; enrich is only a safety net behind `after()`). Launch steps: `docs/LAUNCH_CHECKLIST.md`.
 
 ## Claude API notes (checked against current API docs, Dec 2026)
 
