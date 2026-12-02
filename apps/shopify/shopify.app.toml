@@ -1,0 +1,69 @@
+# Shopify app configuration. Link it to your Partner app with `pnpm --filter @repo/shopify config:link`
+# (fills client_id and the URLs). `shopify app dev` rewrites the URLs to the dev tunnel automatically.
+client_id = ""
+name = "AI Skin Analysis"
+application_url = "https://example.com"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
+include_config_on_deploy = true
+
+[access_scopes]
+scopes = "read_products,read_inventory,write_app_proxy,read_orders"
+
+[auth]
+redirect_urls = ["https://example.com/auth/callback"]
+
+# Storefront → https://{shop}/apps/skinscan/* → this app's /proxy/* (signature verified there).
+[app_proxy]
+url = "https://example.com/proxy"
+subpath = "skinscan"
+prefix = "apps"
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled"]
+  uri = "/webhooks/app/uninstalled"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/scopes_update"]
+  uri = "/webhooks/app/scopes_update"
+
+  [[webhooks.subscriptions]]
+  topics = ["products/create", "products/update"]
+  uri = "/webhooks/products/upsert"
+
+  [[webhooks.subscriptions]]
+  topics = ["products/delete"]
+  uri = "/webhooks/products/delete"
+
+  [[webhooks.subscriptions]]
+  topics = ["inventory_levels/update"]
+  uri = "/webhooks/inventory/update"
+
+  [[webhooks.subscriptions]]
+  topics = ["orders/create"]
+  uri = "/webhooks/orders/create"
+
+  [[webhooks.subscriptions]]
+  topics = ["bulk_operations/finish"]
+  uri = "/webhooks/bulk/finish"
+
+  # Mandatory privacy (GDPR) webhooks — required for App Store review.
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request"]
+  uri = "/webhooks/compliance/customers-data-request"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/redact"]
+  uri = "/webhooks/compliance/customers-redact"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["shop/redact"]
+  uri = "/webhooks/compliance/shop-redact"
+
+[pos]
+embedded = false

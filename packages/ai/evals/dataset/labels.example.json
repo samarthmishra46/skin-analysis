@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "s001-front-daylight",
+      "file": "images/s001-front-daylight.jpg",
+      "landmarksFile": "landmarks/s001-front-daylight.json",
+      "subjectId": "s001",
+      "fitzpatrick": "IV",
+      "lighting": "daylight-window",
+      "makeup": false,
+      "concerns": [
+        { "concernId": "blackheads", "zones": ["nose_tip"], "severity": "moderate" },
+        {
+          "concernId": "dark_circles",
+          "zones": ["left_under_eye", "right_under_eye"],
+          "severity": "mild"
+        }
+      ]
+    }
+  ]
+}

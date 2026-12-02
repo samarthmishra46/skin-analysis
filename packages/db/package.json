@@ -1,0 +1,31 @@
+{
+  "name": "@repo/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./demo-user": "./src/scripts/demo-user.ts"
+  },
+  "scripts": {
+    "db:sync-indexes": "tsx src/scripts/sync-indexes.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "db:seed": "tsx src/scripts/seed.ts",
+    "kb:seed-drafts": "tsx src/scripts/kb-seed-drafts.ts",
+    "kb:export": "tsx src/scripts/kb-export.ts"
+  },
+  "dependencies": {
+    "@repo/core": "workspace:*",
+    "mongoose": "^9.13.1"
+  },
+  "devDependencies": {
+    "@repo/ai": "workspace:*",
+    "dotenv": "^18.0.10",
+    "eslint": "^9.39.5",
+    "mongodb-memory-server": "^11.4.0",
+    "tsx": "^4.23.15",
+    "vitest": "^4.1.12"
+  }
+}

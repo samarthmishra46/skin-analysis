@@ -1,0 +1,52 @@
+{
+  "name": "@repo/shopify",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "react-router build",
+    "shopify:dev": "shopify app dev",
+    "config:link": "shopify app config link",
+    "deploy": "shopify app deploy",
+    "start": "react-router-serve ./build/server/index.js",
+    "typecheck": "react-router typegen && tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "integration": "tsx scripts/integration.ts"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@react-router/dev": "7.18.2",
+    "@react-router/fs-routes": "7.18.2",
+    "@react-router/node": "7.18.2",
+    "@react-router/serve": "7.18.2",
+    "@repo/core": "workspace:*",
+    "@shopify/app-bridge-react": "^4.3.1",
+    "@shopify/shopify-app-react-router": "^3.0.2",
+    "@shopify/shopify-app-session-storage-mongodb": "^9.0.0",
+    "isbot": "^5.2.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router": "7.18.2",
+    "vite-tsconfig-paths": "^6.1.1"
+  },
+  "devDependencies": {
+    "@repo/ai": "workspace:*",
+    "@repo/db": "workspace:*",
+    "@shopify/api-codegen-preset": "^2.0.1",
+    "@shopify/app-bridge-types": "^0.7.5",
+    "@shopify/polaris-types": "1.0.1",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "dotenv": "^18.0.10",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "graphql-config": "^5.1.8",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.15",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}

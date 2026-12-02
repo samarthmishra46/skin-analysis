@@ -1,0 +1,13 @@
+pnpm-lock.yaml
+**/generated/**
+**/.next/**
+**/dist/**
+**/.turbo/**
+**/migrations/**
+*.obj
+src/testing/canonical-landmarks.ts
+apps/web/public/widget
+apps/shopify/build
+apps/shopify/.react-router
+apps/shopify/extensions/skin-scan/assets
+apps/web/public/mediapipe

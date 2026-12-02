@@ -1,0 +1,18 @@
+{%- comment -%}
+  Loads the widget script once, only when needed (block scrolled into view or launcher tapped),
+  so the storefront's performance score isn't affected by a scanner the shopper never opens.
+{%- endcomment -%}
+<script>
+  window.__skinscanLoad = window.__skinscanLoad || function () {
+    if (window.__skinscanPromise) return window.__skinscanPromise;
+    window.__skinscanPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = {{ 'skin-scan-widget.js' | asset_url | json }};
+      s.async = true;
+      s.onload = function () { customElements.whenDefined('skin-scan').then(resolve); };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+    return window.__skinscanPromise;
+  };
+</script>

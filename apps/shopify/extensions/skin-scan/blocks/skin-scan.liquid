@@ -1,0 +1,64 @@
+{% render 'skinscan-loader' %}
+<div class="skinscan-block" id="skinscan-{{ block.id }}" {{ block.shopify_attributes }}
+  style="max-width: {{ block.settings.max_width }}px; margin: 0 auto; padding: {{ block.settings.padding }}px 16px;">
+  <skin-scan
+    shop="{{ shop.permanent_domain }}"
+    layout="{{ block.settings.layout }}"
+    heading="{{ block.settings.heading | escape }}"
+    button-text="{{ block.settings.button_text | escape }}"
+    accent-color="{{ block.settings.accent_color }}"
+    show-skin-age="{{ block.settings.show_skin_age }}"
+    tiers="{% if block.settings.show_core %}core,{% endif %}{% if block.settings.show_supporting %}supporting,{% endif %}{% if block.settings.show_optional %}optional{% endif %}"
+  >
+    {%- comment -%} Placeholder until the widget loads (no layout shift). {%- endcomment -%}
+    <button type="button" class="skinscan-placeholder"
+      style="background: {{ block.settings.accent_color }}; color: #fff; border: 0; border-radius: 999px; padding: 14px 22px; font: inherit; font-weight: 600; cursor: pointer;">
+      {{ block.settings.button_text | escape }}
+    </button>
+  </skin-scan>
+</div>
+<script>
+  (function () {
+    var root = document.getElementById('skinscan-{{ block.id }}');
+    if (!root) return;
+    var load = function () { window.__skinscanLoad(); };
+    root.addEventListener('click', function (e) {
+      if (!customElements.get('skin-scan')) {
+        e.preventDefault();
+        window.__skinscanLoad().then(function () { root.querySelector('skin-scan').open(); });
+      }
+    }, { capture: true });
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        if (entries.some(function (e) { return e.isIntersecting; })) { io.disconnect(); load(); }
+      }, { rootMargin: '200px' });
+      io.observe(root);
+    } else { load(); }
+  })();
+</script>
+
+{% schema %}
+{
+  "name": "AI Skin Analyzer",
+  "target": "section",
+  "settings": [
+    { "type": "text", "id": "heading", "label": "Heading", "default": "Find your skincare routine" },
+    { "type": "text", "id": "button_text", "label": "Button text", "default": "Analyse my skin" },
+    { "type": "color", "id": "accent_color", "label": "Accent colour", "default": "#7c3aed" },
+    {
+      "type": "select", "id": "layout", "label": "Layout", "default": "inline",
+      "options": [
+        { "value": "inline", "label": "Inline card" },
+        { "value": "modal", "label": "Button that opens a pop-up" }
+      ]
+    },
+    { "type": "checkbox", "id": "show_skin_age", "label": "Show skin age estimate", "default": false },
+    { "type": "header", "content": "Routine tiers to show" },
+    { "type": "checkbox", "id": "show_core", "label": "Core", "default": true },
+    { "type": "checkbox", "id": "show_supporting", "label": "Supporting", "default": true },
+    { "type": "checkbox", "id": "show_optional", "label": "Optional", "default": true },
+    { "type": "range", "id": "max_width", "label": "Max width", "min": 360, "max": 1200, "step": 20, "unit": "px", "default": 640 },
+    { "type": "range", "id": "padding", "label": "Vertical padding", "min": 0, "max": 80, "step": 4, "unit": "px", "default": 24 }
+  ]
+}
+{% endschema %}

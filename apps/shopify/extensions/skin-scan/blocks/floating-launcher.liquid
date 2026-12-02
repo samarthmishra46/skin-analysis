@@ -1,0 +1,37 @@
+{% render 'skinscan-loader' %}
+<skin-scan id="skinscan-floating" shop="{{ shop.permanent_domain }}" floating="{{ block.settings.position }}"
+  button-text="{{ block.settings.button_text | escape }}" accent-color="{{ block.settings.accent_color }}"
+  show-skin-age="{{ block.settings.show_skin_age }}">
+  <button type="button" class="skinscan-fab"
+    style="position: fixed; z-index: 2147483000; bottom: 20px; {% if block.settings.position == 'left' %}left{% else %}right{% endif %}: 20px; background: {{ block.settings.accent_color }}; color: #fff; border: 0; border-radius: 999px; padding: 14px 20px; font: inherit; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,.2); cursor: pointer;">
+    {{ block.settings.button_text | escape }}
+  </button>
+</skin-scan>
+<script>
+  (function () {
+    var el = document.getElementById('skinscan-floating');
+    if (!el) return;
+    el.addEventListener('click', function (e) {
+      if (!customElements.get('skin-scan')) {
+        e.preventDefault();
+        window.__skinscanLoad().then(function () { el.open(); });
+      }
+    }, { capture: true });
+  })();
+</script>
+
+{% schema %}
+{
+  "name": "Floating skin scan button",
+  "target": "body",
+  "settings": [
+    { "type": "text", "id": "button_text", "label": "Button text", "default": "Analyse my skin" },
+    { "type": "color", "id": "accent_color", "label": "Colour", "default": "#7c3aed" },
+    {
+      "type": "select", "id": "position", "label": "Position", "default": "right",
+      "options": [ { "value": "right", "label": "Bottom right" }, { "value": "left", "label": "Bottom left" } ]
+    },
+    { "type": "checkbox", "id": "show_skin_age", "label": "Show skin age estimate", "default": false }
+  ]
+}
+{% endschema %}
