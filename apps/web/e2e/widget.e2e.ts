@@ -2,8 +2,10 @@
  * Headless browser walkthrough of the hosted scan page (mock mode, dev fake face):
  *   pnpm --filter @repo/web e2e [baseUrl]
  * Uses the locally installed Chrome (CHROME_PATH to override). Screenshots → e2e/screenshots/.
+ * FACE_IMAGE=/path/to/selfie.jpg uses a real photo (real MediaPipe landmarks) instead of the
+ * synthetic face; it is only uploaded to `baseUrl`, so run against a mock-mode server.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium, type Page } from "playwright-core";
 import sharp from "sharp";
@@ -16,7 +18,7 @@ const shot = (page: Page, name: string) =>
 const step = (msg: string) => console.log(`✓ ${msg}`);
 
 // A warm, face-coloured synthetic image (no real person). dev-fake-face supplies the mesh.
-const image = await sharp({
+const synthetic = await sharp({
   create: { width: 900, height: 1200, channels: 3, background: { r: 176, g: 128, b: 98 } },
 })
   .composite([
@@ -28,12 +30,14 @@ const image = await sharp({
   ])
   .jpeg()
   .toBuffer();
+const image = process.env.FACE_IMAGE ? readFileSync(process.env.FACE_IMAGE) : synthetic;
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
   args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
 });
 const context = await browser.newContext({
+  acceptDownloads: true,
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 2,
   permissions: ["camera"],
@@ -79,22 +83,71 @@ try {
   await shot(page, "3-scanning");
   step("upload accepted, scan animation running");
 
-  await page
-    .getByText("Your skin analysis", { exact: false })
-    .first()
-    .waitFor({ timeout: 60_000 })
-    .catch(() => {});
-  await page.getByText("Skin score").waitFor({ timeout: 60_000 });
+  const widget = page.locator("skin-scan");
+  // Live models can take a while (xAI responses are not streamed).
+  await widget.getByText("All conditions together").waitFor({ timeout: 180_000 });
+  await page.waitForTimeout(600);
   await shot(page, "4-results");
-  step("results rendered");
-  const markers = await page.locator("skin-scan").locator("g.marker").count();
-  if (markers < 1) throw new Error("no markers on the photo");
-  step(`${markers} marker(s) on the photo`);
-  await page.locator("skin-scan").locator("g.marker").first().click();
-  await page.locator("skin-scan").locator(".card-sheet").waitFor();
-  await shot(page, "5-card");
-  step("tapping a marker opens the concern card");
-  await page.locator("skin-scan").getByRole("button", { name: "Close" }).last().click();
+  step("results rendered (Overview slide)");
+  const layers = await widget.locator(".slide").first().locator("g.layer").count();
+  if (layers < 1) throw new Error("no overlays on the Overview slide");
+  step(`${layers} overlay layer(s) on the Overview slide`);
+
+  const tabs = widget.getByRole("tab");
+  const tabNames = await tabs.allTextContents();
+  step(`tabs: ${tabNames.join(" | ")}`);
+  const title = widget.locator(".detail-title");
+  const viewer = widget.locator(".viewer");
+
+  // Swipe (scroll the track by one slide) → Acne.
+  await widget.locator(".track").evaluate((el) => el.scrollBy({ left: el.clientWidth }));
+  await page.waitForFunction(
+    () =>
+      document.querySelector("skin-scan")?.shadowRoot?.querySelector(".detail-title")
+        ?.textContent !== "Overview",
+    null,
+    { timeout: 5000 },
+  );
+  step(`swipe moved to: ${await title.textContent()}`);
+
+  // Arrow through every slide and screenshot each.
+  for (let i = 1; i < tabNames.length; i++) {
+    await page.waitForTimeout(450);
+    const name = (await title.textContent()) ?? `slide-${i}`;
+    const selected = await widget.locator('[role="tab"][aria-selected="true"]').textContent();
+    if (selected?.split(" ").slice(0, -1).join(" ") !== name)
+      throw new Error(`tab "${selected}" out of sync with slide "${name}"`);
+    // Viewport screenshot (an element/full-page capture re-lays-out the page mid-carousel).
+    await viewer.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.screenshot({
+      path: path.join(
+        outDir,
+        `5-${String(i).padStart(2, "0")}-${name.toLowerCase().replace(/\s+/g, "-")}.png`,
+      ),
+    });
+    if (i < tabNames.length - 1) await widget.locator(".nav.next").click();
+  }
+  if (!(await widget.locator(".nav.next").isDisabled()))
+    throw new Error("next should be disabled on the last slide");
+  step(`stepped through ${tabNames.length - 1} category slides; tabs stayed in sync`);
+
+  await tabs.first().click();
+  await page.waitForTimeout(500);
+  if ((await title.textContent()) !== "Overview")
+    throw new Error("Overview tab did not select the overview");
+  step("tapping a tab jumps back to Overview");
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 60_000 }),
+    widget.getByRole("button", { name: "Download PDF" }).click(),
+  ]);
+  const pdfPath = path.join(outDir, "report.pdf");
+  await download.saveAs(pdfPath);
+  const pdf = readFileSync(pdfPath);
+  if (pdf.subarray(0, 5).toString() !== "%PDF-" || pdf.length < 20_000)
+    throw new Error(`bad PDF (${pdf.length} bytes)`);
+  writeFileSync(path.join(outDir, "report-name.txt"), download.suggestedFilename());
+  step(`PDF downloaded: ${download.suggestedFilename()} (${Math.round(pdf.length / 1024)} kB)`);
 
   const treat = page.locator("skin-scan").getByRole("button", { name: "Treat these issues" });
   if (await treat.count()) {

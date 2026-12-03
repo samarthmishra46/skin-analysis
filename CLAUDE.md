@@ -19,6 +19,7 @@ this file (status, decisions, commands), and **stop for review**.
 | 5     | Dashboard, billing, analytics                               | ✅ done (payment-provider keys pending)   |
 | 6     | Knowledge base (Atlas Vector Search)                        | ✅ done (clinical content + eval pending) |
 | 7     | Hardening & launch                                          | ✅ done (see docs/LAUNCH_CHECKLIST.md)    |
+| R     | Results carousel, per-category overlays, PDF report         | ✅ done (3 live xAI scans run)            |
 
 ## Layout
 
@@ -44,6 +45,7 @@ pnpm db:seed                  # demo brand (slug "demo") + publishable/secret ke
 pnpm dev                      # http://localhost:3000, health: /api/health, test page: /dev/scan
 pnpm --filter @repo/web smoke # end-to-end API check against the running dev server (mock mode ok)
 pnpm --filter @repo/web e2e   # headless Chrome walkthrough of /s/demo (screenshots in apps/web/e2e/screenshots)
+                              # FACE_IMAGE=/path/selfie.jpg uses a real photo (run against a mock-mode server)
 pnpm --filter @repo/web e2e:dashboard   # dashboard walkthrough with the seeded demo login
 pnpm --filter @repo/widget build   # rebuild widget.js (pnpm dev runs it in watch mode)
 pnpm --filter @repo/ai eval -- --self-test   # eval harness check; drop --self-test for the real dataset
@@ -148,12 +150,49 @@ pnpm --filter @repo/core test # one package
 - Preview is mirrored, captured image is not (left/right stay anatomical). Quality gate in
   `quality.ts` (pure, tested): one face, 40–75% fill, centred, |yaw|,|pitch| ≤ 15° from the
   transformation matrix, luma 70–215, side shadow, Laplacian sharpness; must hold 700 ms.
-- Results: zone outlines/pins via `resolveMarkerPoint`, callout labels laid out per side without
-  overlap (`layout.ts`), tap → concern card; red-flag card first; `full_face` concerns list-only.
+- Results: see "Results screen" below (carousel + tabs + PDF); red-flag card first;
+  `full_face` concerns are never drawn.
 - React drops a `key` prop, so pages pass `publishable-key="pk_…"`. The app's own origin may
   always use a brand's publishable key (hosted page `/s/[slug]`).
 - `dev-fake-face` (localhost only) uses the canonical mesh when no face is found, so any image
   can exercise the flow (used by the e2e test).
+
+## Results screen (carousel, grades, PDF)
+
+- Layout follows the brand's reference design: header (heading / subheading / Download PDF),
+  dark card with a swipeable photo carousel (CSS scroll-snap + ‹ › arrows), Overview slide first
+  with the score bar ("82 / 100 · combination · Wheatish"), then one slide per category; title +
+  grade chip + word; horizontally scrolling graded tabs synced with the carousel; "Our
+  Recommendation" panel (per tab); "Treat these issues" is a normal button (a pinned bar covered
+  the score).
+- Categories (`@repo/core` `categories.ts`): a category = a skin parameter. 8 core tabs always
+  (Acne, Wrinkles, Pigmentation, Pores, Dark Circles, Oiliness, Redness, Texture); Hydration /
+  Radiance / Firmness only when they have findings. Findings belong to their concern's
+  `parameter`; `parameter: null` (spot worth checking) → Overview ring + derm card only.
+- Grade = worse of the parameter score band (A ≥75, B ≥50, C ≥25, D) and the worst finding
+  (mild B, moderate C, severe D), so a slide with drawings is never "A". Words: A = None
+  (Texture "Smooth"), B Mild, C Moderate, D Severe. Tone words from Fitzpatrick (I Fair … III
+  Wheatish … VI Deep), override with `tone-labels`.
+- Tips: `SkinAnalysis.categoryNotes` (model, ≤3 per category, sanitised: no prohibited / market-Rx
+  actives, no condition names; red-flag categories get `RED_FLAG_TIP`), fallback to built-in
+  `CATEGORIES[*].tips`. Old scans without `categoryNotes` still render. Overview = first tip of
+  each graded category, worst first.
+- Overlays (`widget/src/overlays.ts`, pure → `Shape[]` in image px; `draw.ts` renders SVG and
+  canvas so the PDF matches): acne boxes, wrinkle outlines, pigmentation pins + zone labels,
+  pore scatter (model points + deterministic in-zone fill, density by severity, seeded by scan
+  id: illustrative density, not a pore count), dark-circle dashed ovals in a white frame,
+  oiliness sheen, redness tint, dotted outlines for texture/hydration/radiance/firmness.
+  Stroke/label sizes scale with image width (≈ display width), spacing with face width.
+- `points` max is 24 (was 12) so spots can be marked individually. Prompt
+  `analysis-2026-12-03.1` also asks for parameter/finding consistency (a parameter < 75 needs a
+  finding).
+- PDF (`pdf.ts` ~4 kB writer: A4, JPEG/DCTDecode, Helvetica WinAnsi, ₹ → "Rs."; `report.ts`
+  layout): built in the browser because the photo isn't stored server-side. Page 1 overview +
+  grade table + tips, 4 categories per page, routine page (recommendations fetched if needed).
+  iOS uses the share sheet. The PDF waits at most 6 s for the routine (live ranking can take
+  longer) and is built without it otherwise. Widget attributes: `subheading`, `pdf="off"`, `tone-labels`; event
+  `skinscan:report-download`. Shopify block settings: subheading, show_pdf, tone_labels.
+- Widget is ~39 kB gzip after this (was ~27 kB).
 
 ## Catalog & recommendations (Phase 3)
 
@@ -306,14 +345,27 @@ The plan predates some API changes. **Where they conflict, do this:**
 - Same contract as the Claude path: Zod validation + one retry, `sanitizeAnalysis`, refusal →
   `refused`, 401/403 → `auth`, 429 → `rate_limited`; enrichment/ranking fall back to
   heuristic/deterministic. Not streamed, so scan progress jumps (mapping → texture → done).
-- Not verified against the live xAI API yet (no key). The docs don't specify how refusals look
-  (handled as a `refusal` content part or `content_filter`) or whether `output_tokens`
-  includes reasoning tokens (we add `reasoning_tokens`). Check both on the first real run.
+- Verified on live `grok-4.7` responses (Dec 3 2026, 3 scans): `output_tokens` already
+  **includes** `reasoning_tokens` (input + output = total), and cost comes as
+  `cost_in_usd_ticks` (1 tick = 1e-10 USD; matches the price table exactly). Analysis ≈ $0.042 and
+  ≈ 55–60 s per scan (~3.4k reasoning tokens at medium effort). Product ranking (main model,
+  medium effort, once per scan, cached) cost $0.046–0.063, more than the analysis: consider the
+  enrich model or low effort there. `XAI_LOG_USAGE=1` logs raw usage (counts only).
+- Still unverified: how refusals look (handled as a `refusal` content part or `content_filter`).
+- Live results on a dim ~800 px screenshot crop were consistent across 3 re-encodes (score
+  73/77/79, same lines + mild dark circles, no point findings), so the boxes/pins/scatter
+  styles have only been exercised with mock data; check them on a sharp, close selfie.
 
 ## Local environment gotchas
 
 - Local MongoDB runs as a systemd service on `127.0.0.1:27017`. This project uses the
   `skin_analysis` database; the same server holds other projects' databases, so never drop
   or modify anything outside it.
+- `.env` `MONGODB_URI` currently points at an **Atlas** cluster (the seeded demo brand lives in
+  the local DB). For local test servers pass
+  `MONGODB_URI=mongodb://127.0.0.1:27017/skin_analysis`. With `LLM_PROVIDER=xai` and a real key the
+  dev server is NOT in mock mode: e2e runs cost money unless the server has `AI_MOCK=1`.
+- `NEXT_PUBLIC_APP_URL` is inlined at build time; a production server on another port needs a
+  build with that URL or the publishable key's own-origin check returns 403.
 - `ANTHROPIC_API_KEY` in `.env` is a dummy placeholder until the user adds a real key
   (likewise `XAI_API_KEY` when `LLM_PROVIDER=xai`).

@@ -70,9 +70,9 @@ function ok(output: unknown, extra: Record<string, unknown> = {}) {
       usage: {
         input_tokens: 3000,
         input_tokens_details: { cached_tokens: 2000 },
-        output_tokens: 900,
+        output_tokens: 1500,
         output_tokens_details: { reasoning_tokens: 600 },
-        cost_in_nano_usd: 12_345_000,
+        cost_in_usd_ticks: 123_450_000,
       },
       ...extra,
     },
@@ -163,7 +163,7 @@ describe("analyzeSkin with xAI", () => {
 
     expect(out.mock).toBe(false);
     expect(out.model).toBe("grok-4.7");
-    expect(out.costUsd).toBeCloseTo(0.012345, 6);
+    expect(out.costUsd).toBeCloseTo(0.012345, 6); // 123,450,000 ticks × 1e-10 USD
     expect(out.usage).toMatchObject({
       inputTokens: 1000,
       cacheReadTokens: 2000,

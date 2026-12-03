@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { forwardOnly, stageFromPartialJson } from "../src/progress";
+import { RED_FLAG_TIP } from "@repo/core";
 import { DISCLAIMER, sanitizeAnalysis } from "../src/sanitize";
 import { sampleAnalysis } from "./helpers";
 
@@ -37,6 +38,33 @@ describe("sanitizeAnalysis", () => {
       sanitizeAnalysis(sampleAnalysis(), { ...opts, showSkinAge: true }).analysis.profile
         .skinAgeEstimate,
     ).toBe(29);
+  });
+
+  it("cleans category tips: dedupe, no restricted actives or condition names", () => {
+    const { analysis } = sanitizeAnalysis(sampleAnalysis(), { ...opts, market: "IN" });
+    expect(analysis.categoryNotes).toEqual([
+      { id: "pores", tips: ["Use a salicylic acid cleanser."] },
+      { id: "acne", tips: ["Keep it gentle."] },
+    ]);
+  });
+
+  it("swaps category tips for the dermatologist note when the category has a red flag", () => {
+    const a = sampleAnalysis();
+    a.concerns.push({
+      concernId: "nodulocystic_acne",
+      severity: "severe",
+      score: 80,
+      confidence: 0.9,
+      zones: ["left_cheek"],
+      points: [],
+      shape: "point",
+      subtype: null,
+      observation: "Deep breakouts on the cheek.",
+      redFlag: true,
+      redFlagReason: "severe_cystic_acne",
+    });
+    const notes = sanitizeAnalysis(a, opts).analysis.categoryNotes;
+    expect(notes.find((n) => n.id === "acne")?.tips).toEqual([RED_FLAG_TIP]);
   });
 
   it("enforces red flags and keeps them out of the ingredient plan", () => {

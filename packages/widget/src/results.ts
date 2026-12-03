@@ -1,26 +1,22 @@
 /**
- * Annotated results (plan §3 Step D).
+ * Results screen: a swipeable photo carousel with one slide per category (Overview first),
+ * synced with a scrollable row of graded tabs, a grade line and a recommendation panel.
  */
 
 import type { ConcernFinding, SkinAnalysis } from "@repo/core";
 import {
-  CONCERNS,
-  concernDisplayName,
-  INGREDIENTS,
-  RED_FLAG_REASON_LABELS,
-  resolveMarkerPoint,
-  SKIN_PARAMETERS,
-  zoneLabelPoint,
-  zoneShape,
+  buildCategoryViews,
+  categoryOf,
+  gradeFromScore,
+  SKIN_TONE_LABELS,
+  type CategoryView,
+  type Grade,
   type Point,
-  type ZoneId,
 } from "@repo/core/taxonomy";
-import { COPY, SEVERITY_LABELS, SKIN_TYPE_LABELS } from "./copy";
-import { h, s } from "./dom";
-import { layoutLabels } from "./layout";
-
-const SEVERITY_COLOUR = { mild: "#84cc16", moderate: "#f59e0b", severe: "#ef4444" } as const;
-const RED_FLAG_COLOUR = "#f97316";
+import { COPY, SKIN_TYPE_LABELS } from "./copy";
+import { h, prefersReducedMotion, s } from "./dom";
+import { shapeToSvg } from "./draw";
+import { categoryShapes, overviewLayers, type Layer, type OverlayContext } from "./overlays";
 
 export interface ResultsOptions {
   analysis: SkinAnalysis;
@@ -28,289 +24,382 @@ export interface ResultsOptions {
   landmarks: readonly Point[];
   demo: boolean;
   showSkinAge: boolean;
+  /** Stable per scan (scatter patterns). */
+  seed?: string;
+  heading?: string;
+  subheading?: string;
+  /** Six comma-separated words for Fitzpatrick I–VI (brand override). */
+  toneLabels?: string | null;
+  /** Show the Download PDF button (default true). */
+  pdf?: boolean;
+  onDownloadPdf?: () => Promise<void>;
   onTreat: () => void;
   onRetake: () => void;
   onDelete: () => void;
 }
 
-export interface Marker {
-  concern: ConcernFinding;
+export interface Slide {
+  key: "overview" | CategoryView["id"];
   label: string;
-  /** Zone outlines (area findings). */
-  zones: ZoneId[];
-  /** Pin positions (point findings), normalised. */
-  pins: Point[];
-  anchor: Point;
+  view: CategoryView | null;
+  layers: Layer[];
 }
 
-/** Turn findings into on-photo markers using landmark zones (model points only if inside). */
-export function buildMarkers(analysis: SkinAnalysis, landmarks: readonly Point[]): Marker[] {
-  const markers: Marker[] = [];
-  for (const c of analysis.concerns) {
-    const zones = c.zones.filter((z) => z !== "full_face");
-    if (zones.length === 0) continue; // global concerns appear in the list only
-    let pins: Point[] = [];
-    if (c.shape === "point") {
-      pins = c.points.length
-        ? c.points.map((p) => resolveMarkerPoint(landmarks, zones, p).point)
-        : zones.map((z) => zoneLabelPoint(landmarks, z));
-    }
-    const anchor = pins[0] ?? zoneLabelPoint(landmarks, zones[0]!);
-    markers.push({
-      concern: c,
-      label: concernDisplayName(c.concernId),
-      zones: c.shape === "area" ? zones : [],
-      pins,
-      anchor,
-    });
-  }
-  return markers;
+export const GRADE_CLASS: Record<Grade, string> = { A: "ga", B: "gb", C: "gc", D: "gd" };
+
+export function skinToneLabel(
+  fitzpatrick: SkinAnalysis["profile"]["fitzpatrickEstimate"],
+  override?: string | null,
+): string {
+  const words = override?.split(",").map((w) => w.trim());
+  const i = ["I", "II", "III", "IV", "V", "VI"].indexOf(fitzpatrick);
+  return (words?.length === 6 && words[i]) || SKIN_TONE_LABELS[fitzpatrick];
 }
 
-function ringPath(pts: Point[], W: number, H: number): string {
-  return "M" + pts.map((p) => `${(p.x * W).toFixed(1)},${(p.y * H).toFixed(1)}`).join("L") + "Z";
+/** Findings that belong to no category (red-flag-only, e.g. "spot worth checking"). */
+function uncategorised(a: SkinAnalysis): ConcernFinding[] {
+  return a.concerns.filter((f) => categoryOf(f) === null);
 }
 
-function annotatedPhoto(o: ResultsOptions, onSelect: (c: ConcernFinding) => void): HTMLElement {
+export function buildSlides(
+  a: SkinAnalysis,
+  ctx: OverlayContext,
+): { slides: Slide[]; views: CategoryView[] } {
+  const views = buildCategoryViews(a);
+  const slides: Slide[] = [
+    {
+      key: "overview",
+      label: COPY.overviewTab,
+      view: null,
+      layers: overviewLayers(ctx, views, uncategorised(a)),
+    },
+    ...views.map((v) => ({
+      key: v.id,
+      label: v.label,
+      view: v,
+      layers: [{ category: v.id, shapes: categoryShapes(ctx, v) }],
+    })),
+  ];
+  return { slides, views };
+}
+
+/** Overview tips: the first tip of each category that needs attention, worst first. */
+export function overviewTips(views: readonly CategoryView[], a: SkinAnalysis): string[] {
+  const order = ["D", "C", "B"];
+  const needs = views
+    .filter((v) => v.grade !== "A")
+    .sort((x, y) => order.indexOf(x.grade) - order.indexOf(y.grade));
+  const tips = needs.map((v) => v.tips[0]!).filter(Boolean);
+  if (tips.length) return [...new Set(tips)].slice(0, 4);
+  const clear = views.slice(0, 2).map((v) => v.tips[0]!);
+  return [...new Set([...clear, ...a.routineNotes])].slice(0, 4);
+}
+
+function slideSvg(o: ResultsOptions, slide: Slide, onPick: (category: string) => void): SVGElement {
   const { width: W, height: H } = o.photo;
   const svg = s("svg", {
     viewBox: `0 0 ${W} ${H}`,
-    preserveAspectRatio: "none",
-    role: "group",
-    "aria-label": COPY.concerns,
+    preserveAspectRatio: "xMidYMid meet",
+    role: "img",
+    "aria-label":
+      slide.key === "overview"
+        ? COPY.photoAltOverview
+        : `${COPY.photoAlt} ${slide.label.toLowerCase()}`,
   });
-  const markers = buildMarkers(o.analysis, o.landmarks);
-  const font = Math.max(13, Math.round(W / 30));
-  const labelH = Math.round(font * 1.9);
-  const placed = layoutLabels(
-    markers.map((m, i) => ({
-      id: String(i),
-      x: m.anchor.x * W,
-      y: m.anchor.y * H,
-      width: m.label.length * font * 0.58 + font * 1.6,
-    })),
-    {
-      imageWidth: W,
-      imageHeight: H,
-      labelHeight: labelH,
-      gap: Math.round(font * 0.45),
-      margin: Math.round(W * 0.025),
-    },
-  );
-
-  markers.forEach((m, i) => {
-    const colour = m.concern.redFlag ? RED_FLAG_COLOUR : SEVERITY_COLOUR[m.concern.severity];
-    const g = s("g", {
-      class: "marker",
-      tabindex: 0,
-      role: "button",
-      "aria-label": `${m.label}, ${SEVERITY_LABELS[m.concern.severity]}`,
-    });
-    for (const z of m.zones) {
-      const shape = zoneShape(o.landmarks, z);
-      const d = ringPath(shape.outer, W, H) + shape.holes.map((r) => ringPath(r, W, H)).join("");
-      g.append(
-        s("path", {
-          d,
-          fill: colour,
-          "fill-opacity": 0.22,
-          "fill-rule": "evenodd",
-          stroke: colour,
-          "stroke-width": Math.max(2, W / 320),
-          "stroke-opacity": 0.9,
-          "stroke-linejoin": "round",
-        }),
-      );
+  svg.append(s("image", { href: o.photo.dataUrl, x: 0, y: 0, width: W, height: H }));
+  for (const layer of slide.layers) {
+    const g = s("g", { class: "layer", "data-category": layer.category ?? "red_flag" });
+    for (const sh of layer.shapes) g.append(shapeToSvg(sh));
+    if (slide.key === "overview" && layer.category) {
+      const cat = layer.category;
+      g.classList.add("pick");
+      g.addEventListener("click", () => onPick(cat));
     }
-    for (const p of m.pins) {
-      g.append(
-        s("circle", {
-          cx: p.x * W,
-          cy: p.y * H,
-          r: Math.max(6, W / 70),
-          fill: colour,
-          "fill-opacity": 0.35,
-          stroke: "#fff",
-          "stroke-width": Math.max(2, W / 400),
-        }),
-      );
-      g.append(s("circle", { cx: p.x * W, cy: p.y * H, r: Math.max(2, W / 220), fill: "#fff" }));
-    }
-    const lbl = placed.find((p) => p.id === String(i));
-    if (lbl) {
-      const attachX = lbl.side === "left" ? lbl.x + lbl.width : lbl.x;
-      g.append(
-        s("line", {
-          x1: m.anchor.x * W,
-          y1: m.anchor.y * H,
-          x2: attachX,
-          y2: lbl.y + lbl.height / 2,
-          stroke: "#fff",
-          "stroke-width": Math.max(1.5, W / 500),
-          "stroke-opacity": 0.9,
-        }),
-        s("rect", {
-          class: "chip-bg",
-          x: lbl.x,
-          y: lbl.y,
-          width: lbl.width,
-          height: lbl.height,
-          rx: lbl.height / 2,
-          fill: "rgba(255,255,255,0.94)",
-        }),
-        s("circle", {
-          cx: lbl.x + font * 0.75,
-          cy: lbl.y + lbl.height / 2,
-          r: font * 0.3,
-          fill: colour,
-        }),
-        s(
-          "text",
-          {
-            x: lbl.x + font * 1.3,
-            y: lbl.y + lbl.height / 2,
-            "font-size": font,
-            "font-weight": 600,
-            "dominant-baseline": "central",
-            fill: "#18181b",
-          },
-          m.label,
-        ),
-      );
-    }
-    const select = () => onSelect(m.concern);
-    g.addEventListener("click", select);
-    g.addEventListener("keydown", (e) => {
-      if ((e as KeyboardEvent).key === "Enter" || (e as KeyboardEvent).key === " ") {
-        e.preventDefault();
-        select();
-      }
-    });
     svg.append(g);
+  }
+  return svg;
+}
+
+export function renderResults(o: ResultsOptions): HTMLElement {
+  const a = o.analysis;
+  const ctx: OverlayContext = {
+    landmarks: o.landmarks,
+    width: o.photo.width,
+    height: o.photo.height,
+    seed: o.seed ?? "scan",
+  };
+  const { slides, views } = buildSlides(a, ctx);
+  const redFlags = a.concerns.filter((c) => c.redFlag);
+  const reduced = prefersReducedMotion();
+  let active = 0;
+  let target: { index: number; until: number } | null = null;
+
+  // ---------------------------------------------------------------- header
+  const pdfBtn =
+    o.pdf !== false && o.onDownloadPdf
+      ? (h("button", { class: "btn outline pdf-btn" }, COPY.downloadPdf) as HTMLButtonElement)
+      : null;
+  pdfBtn?.addEventListener("click", async () => {
+    pdfBtn.disabled = true;
+    pdfBtn.textContent = COPY.preparingPdf;
+    try {
+      await o.onDownloadPdf!();
+      pdfBtn.textContent = COPY.downloadPdf;
+    } catch {
+      pdfBtn.textContent = COPY.pdfFailed;
+      setTimeout(() => (pdfBtn.textContent = COPY.downloadPdf), 4000);
+    } finally {
+      pdfBtn.disabled = false;
+    }
   });
-
-  return h(
+  const header = h(
     "div",
-    { class: "photo", style: `aspect-ratio:${W}/${H}` },
-    h("img", { src: o.photo.dataUrl, alt: "Your photo with highlighted areas" }),
-    svg,
+    { class: "res-title" },
+    h("div", { class: "res-head" }, h("h2", {}, o.heading || COPY.resultsHeading), pdfBtn),
+    h("p", { class: "res-sub" }, o.subheading || COPY.resultsSubheading),
   );
-}
 
-function scoreRing(score: number): SVGElement {
-  const r = 36;
-  const c = 2 * Math.PI * r;
-  return s(
-    "svg",
-    {
-      class: "ring",
-      viewBox: "0 0 84 84",
-      role: "img",
-      "aria-label": `${COPY.overall} ${score} out of 100`,
-    },
-    s("circle", { cx: 42, cy: 42, r, fill: "none", stroke: "#f4f4f5", "stroke-width": 8 }),
-    s("circle", {
-      cx: 42,
-      cy: 42,
-      r,
-      fill: "none",
-      stroke: "var(--ss-accent)",
-      "stroke-width": 8,
-      "stroke-linecap": "round",
-      "stroke-dasharray": `${(c * score) / 100} ${c}`,
-      transform: "rotate(-90 42 42)",
-    }),
-    s(
-      "text",
-      { x: 42, y: 46, "text-anchor": "middle", "font-size": 22, fill: "currentColor" },
-      String(Math.round(score)),
-    ),
-  );
-}
-
-export function concernCard(
-  c: ConcernFinding,
-  analysis: SkinAnalysis,
-  onClose: () => void,
-): HTMLElement {
-  const def = CONCERNS[c.concernId];
-  const planned = analysis.ingredientPlan
-    .filter((p) => p.targetsConcerns.includes(c.concernId))
-    .map((p) => p.ingredient);
-  const ingredients = [...new Set([...planned, ...def.helpfulIngredients])].slice(0, 5);
-  const card = h(
-    "div",
-    {
-      class: "card-sheet",
-      role: "dialog",
-      "aria-modal": "true",
-      "aria-label": concernDisplayName(c.concernId),
-    },
-    h(
-      "div",
-      { style: "display:flex;justify-content:space-between;align-items:center;gap:12px" },
-      h("h3", {}, concernDisplayName(c.concernId)),
-      h("button", { class: "icon-btn", "aria-label": COPY.close, onclick: onClose }, "×"),
-    ),
-    h(
-      "div",
-      { class: "chips" },
+  // ---------------------------------------------------------------- carousel
+  const track = h("div", { class: "track" });
+  slides.forEach((slide, i) => {
+    track.append(
       h(
-        "span",
-        { class: `sev ${c.severity}` },
-        `${SEVERITY_LABELS[c.severity]} · ${Math.round(c.score)}/100`,
+        "div",
+        {
+          class: "slide",
+          role: "group",
+          "aria-roledescription": "slide",
+          "aria-label": `${i + 1} of ${slides.length}: ${slide.label}`,
+          style: `aspect-ratio:${o.photo.width}/${o.photo.height}`,
+        },
+        slideSvg(o, slide, (cat) => select(slides.findIndex((sl) => sl.key === cat))),
       ),
+    );
+  });
+  const prev = h(
+    "button",
+    { class: "nav prev", "aria-label": COPY.previous },
+    "‹",
+  ) as HTMLButtonElement;
+  const next = h(
+    "button",
+    { class: "nav next", "aria-label": COPY.next },
+    "›",
+  ) as HTMLButtonElement;
+  prev.addEventListener("click", () => select(active - 1));
+  next.addEventListener("click", () => select(active + 1));
+
+  const tone = skinToneLabel(a.profile.fitzpatrickEstimate, o.toneLabels);
+  const facts = [
+    SKIN_TYPE_LABELS[a.profile.skinType]?.toLowerCase() ?? a.profile.skinType,
+    tone,
+    o.showSkinAge && a.profile.skinAgeEstimate
+      ? `${COPY.skinAge} ~${a.profile.skinAgeEstimate}`
+      : null,
+  ].filter(Boolean);
+  const scoreBar = h(
+    "div",
+    { class: "scorebar" },
+    h(
+      "span",
+      { class: `big ${GRADE_CLASS[gradeFromScore(a.profile.overallScore)]}` },
+      String(Math.round(a.profile.overallScore)),
     ),
-    h("p", {}, def.description),
-    h("p", { class: "muted" }, c.observation),
-    c.redFlag
-      ? h(
-          "div",
-          { class: "derm" },
-          h("strong", {}, COPY.dermTitle),
-          h("p", {}, c.redFlagReason ? RED_FLAG_REASON_LABELS[c.redFlagReason] : COPY.dermBody),
-        )
-      : ingredients.length
+    h("span", { class: "facts" }, `/ 100 · ${facts.join(" · ")}`),
+  );
+  scoreBar.setAttribute(
+    "aria-label",
+    `${COPY.overall} ${Math.round(a.profile.overallScore)} out of 100, ${facts.join(", ")}`,
+  );
+  const viewer = h(
+    "div",
+    {
+      class: "viewer",
+      role: "region",
+      "aria-roledescription": "carousel",
+      "aria-label": COPY.resultsTitle,
+    },
+    h("div", { class: "track-wrap" }, track, prev, next),
+    scoreBar,
+  );
+
+  // ---------------------------------------------------------------- detail + tabs
+  const detailTitle = h("h3", { class: "detail-title" });
+  const detailSub = h("div", { class: "detail-sub" });
+  const tabs = slides.map((slide, i) => {
+    const grade = slide.view?.grade;
+    const b = h(
+      "button",
+      {
+        class: `tab${grade ? ` ${GRADE_CLASS[grade]}` : ""}`,
+        role: "tab",
+        id: `ss-tab-${slide.key}`,
+        "aria-controls": "ss-panel",
+        "data-key": slide.key,
+      },
+      slide.view ? `${slide.label} ${slide.view.grade}` : slide.label,
+    ) as HTMLButtonElement;
+    b.addEventListener("click", () => select(i));
+    return b;
+  });
+  const tablist = h(
+    "div",
+    { class: "tablist", role: "tablist", "aria-label": COPY.categories },
+    ...tabs,
+  );
+  tablist.addEventListener("keydown", (e) => {
+    const k = (e as KeyboardEvent).key;
+    const to =
+      k === "ArrowRight"
+        ? active + 1
+        : k === "ArrowLeft"
+          ? active - 1
+          : k === "Home"
+            ? 0
+            : k === "End"
+              ? slides.length - 1
+              : null;
+    if (to === null) return;
+    e.preventDefault();
+    select(to);
+    tabs[Math.max(0, Math.min(slides.length - 1, to))]!.focus();
+  });
+  const thumb = h("i");
+  const indicator = h("div", { class: "tab-indicator", "aria-hidden": "true" }, thumb);
+  const syncIndicator = () => {
+    const sw = tablist.scrollWidth || 1;
+    const cw = tablist.clientWidth || sw;
+    thumb.style.width = `${Math.min(100, (cw / sw) * 100)}%`;
+    thumb.style.marginLeft = `${(tablist.scrollLeft / sw) * 100}%`;
+  };
+  tablist.addEventListener("scroll", syncIndicator, { passive: true });
+
+  const panel = h("div", { class: "panel", id: "ss-panel", role: "tabpanel" });
+
+  function renderDetail() {
+    const slide = slides[active]!;
+    const v = slide.view;
+    detailTitle.textContent = v ? v.label : COPY.overviewTab;
+    if (v) {
+      detailSub.replaceChildren(
+        h("span", { class: `grade ${GRADE_CLASS[v.grade]}` }, `${COPY.grade} ${v.grade}`),
+        h("span", { class: `word ${GRADE_CLASS[v.grade]}` }, v.word),
+      );
+    } else {
+      detailSub.replaceChildren(h("span", { class: "muted-line" }, COPY.allTogether));
+    }
+    const observations = v
+      ? [...new Set(v.findings.map((f) => f.observation))]
+      : a.profile.sensitivity
+        ? [COPY.sensitivity]
+        : [];
+    const tips = v ? v.tips : overviewTips(views, a);
+    panel.setAttribute("aria-labelledby", `ss-tab-${slide.key}`);
+    const parts: (HTMLElement | null)[] = [
+      observations.length
+        ? h("ul", { class: "observations" }, ...observations.map((t) => h("li", {}, t)))
+        : null,
+      h(
+        "section",
+        { class: "reco" },
+        h("h3", {}, COPY.recommendation),
+        h("ul", {}, ...tips.map((t) => h("li", {}, t))),
+      ),
+      !v && a.strengths.length
         ? h(
-            "div",
-            { style: "display:grid;gap:6px" },
-            h("strong", { style: "font-size:14px" }, COPY.helpfulIngredients),
-            h(
-              "div",
-              { class: "chips" },
-              ...ingredients.map((i) => h("span", { class: "chip" }, INGREDIENTS[i].name)),
-            ),
+            "section",
+            { class: "doing-well" },
+            h("h3", {}, COPY.doingWell),
+            h("ul", { class: "bullets strengths" }, ...a.strengths.map((t) => h("li", {}, t))),
           )
         : null,
-  );
-  card.addEventListener("keydown", (e) => (e as KeyboardEvent).key === "Escape" && onClose());
-  return card;
-}
+    ];
+    panel.replaceChildren(...parts.filter((p): p is HTMLElement => p !== null));
+  }
 
-export function renderResults(
-  o: ResultsOptions,
-  host: { showCard: (el: HTMLElement | null) => void },
-): HTMLElement {
-  const a = o.analysis;
-  const select = (c: ConcernFinding) => host.showCard(concernCard(c, a, () => host.showCard(null)));
-  const redFlags = a.concerns.filter((c) => c.redFlag);
-  const concerns = [...a.concerns].sort(
-    (x, y) => Number(y.redFlag) - Number(x.redFlag) || y.score - x.score,
-  );
+  function update(scrollTrack: boolean) {
+    tabs.forEach((t, i) => {
+      t.setAttribute("aria-selected", String(i === active));
+      t.tabIndex = i === active ? 0 : -1;
+    });
+    prev.disabled = active === 0;
+    next.disabled = active === slides.length - 1;
+    scoreBar.classList.toggle("hidden", active !== 0);
+    renderDetail();
+    const behavior: ScrollBehavior = reduced ? "auto" : "smooth";
+    const tab = tabs[active]!;
+    if (typeof tablist.scrollTo === "function")
+      tablist.scrollTo({
+        left: tab.offsetLeft - (tablist.clientWidth - tab.offsetWidth) / 2,
+        behavior,
+      });
+    if (scrollTrack && typeof track.scrollTo === "function") {
+      target = { index: active, until: Date.now() + 900 };
+      track.scrollTo({ left: active * track.clientWidth, behavior });
+    }
+    syncIndicator();
+  }
 
-  const profileBits = [
-    `${COPY.skinType}: ${SKIN_TYPE_LABELS[a.profile.skinType] ?? a.profile.skinType}`,
-    a.profile.sensitivity ? "Signs of sensitivity" : null,
-    o.showSkinAge && a.profile.skinAgeEstimate ? `Skin age: ~${a.profile.skinAgeEstimate}` : null,
-  ].filter(Boolean) as string[];
+  function select(i: number) {
+    const to = Math.max(0, Math.min(slides.length - 1, i));
+    if (to === active) return;
+    active = to;
+    update(true);
+  }
+
+  // Swipes: settle on the nearest slide once scrolling stops.
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  const onSettled = () => {
+    const w = track.clientWidth;
+    if (!w) return;
+    const i = Math.round(track.scrollLeft / w);
+    if (target) {
+      if (i !== target.index && Date.now() < target.until) {
+        // Still settling after a programmatic scroll or resize: look again when it expires,
+        // so a real swipe in that window isn't lost.
+        settle = setTimeout(onSettled, target.until - Date.now() + 20);
+        return;
+      }
+      target = null;
+    }
+    if (i !== active && i >= 0 && i < slides.length) {
+      active = i;
+      update(false);
+    }
+  };
+  track.addEventListener(
+    "scroll",
+    () => {
+      clearTimeout(settle);
+      settle = setTimeout(onSettled, 90);
+    },
+    { passive: true },
+  );
+  // Keep the current slide in place when the layout width changes (rotation, resize).
+  if (typeof ResizeObserver !== "undefined")
+    new ResizeObserver(() => {
+      // Scroll events caused by the re-layout must not change the slide.
+      target = { index: active, until: Date.now() + 500 };
+      track.scrollLeft = active * track.clientWidth;
+      syncIndicator();
+    }).observe(track);
+
+  update(false);
 
   return h(
     "div",
-    { style: "display:contents" },
+    { class: "results", style: "display:contents" },
     h(
       "div",
       { class: "body" },
-      o.demo ? h("span", { class: "badge", style: "justify-self:start" }, COPY.demoBadge) : null,
+      header,
+      o.demo
+        ? h(
+            "span",
+            { class: "badge", style: "justify-self:start;align-self:flex-start" },
+            COPY.demoBadge,
+          )
+        : null,
       redFlags.length
         ? h(
             "div",
@@ -319,70 +408,13 @@ export function renderResults(
             h("p", {}, COPY.dermBody),
           )
         : null,
-      annotatedPhoto(o, select),
-      h(
-        "div",
-        { class: "summary" },
-        scoreRing(a.profile.overallScore),
-        h(
-          "div",
-          { style: "display:grid;gap:4px" },
-          h("h3", {}, COPY.overall),
-          ...profileBits.map((t) => h("p", { class: "muted", style: "font-size:14px" }, t)),
-        ),
-      ),
-      concerns.length
-        ? h(
-            "section",
-            { style: "display:grid;gap:10px" },
-            h("h3", {}, COPY.concerns),
-            h(
-              "div",
-              { class: "concern-list" },
-              ...concerns.map((c) =>
-                h(
-                  "button",
-                  { class: "concern-row", onclick: () => select(c) },
-                  h("span", {}, concernDisplayName(c.concernId)),
-                  c.redFlag
-                    ? h("span", { class: "sev severe" }, "See a dermatologist")
-                    : h("span", { class: `sev ${c.severity}` }, SEVERITY_LABELS[c.severity]),
-                ),
-              ),
-            ),
-          )
-        : null,
-      h(
-        "section",
-        { class: "params", "aria-label": "Skin parameters" },
-        ...a.parameters.map((p) =>
-          h(
-            "div",
-            { class: "param" },
-            h("span", {}, SKIN_PARAMETERS[p.id].label),
-            h(
-              "div",
-              {
-                class: "bar",
-                role: "meter",
-                "aria-valuemin": 0,
-                "aria-valuemax": 100,
-                "aria-valuenow": p.score,
-                "aria-label": SKIN_PARAMETERS[p.id].label,
-              },
-              h("i", { style: `width:${p.score}%` }),
-            ),
-            h("span", { class: "muted", style: "text-align:right" }, String(p.score)),
-          ),
-        ),
-      ),
-      a.strengths.length
-        ? h(
-            "section",
-            { style: "display:grid;gap:8px" },
-            h("h3", {}, COPY.doingWell),
-            h("ul", { class: "bullets strengths" }, ...a.strengths.map((t) => h("li", {}, t))),
-          )
+      viewer,
+      h("div", { class: "detail" }, detailTitle, detailSub),
+      h("div", { class: "tabs-wrap" }, tablist, indicator),
+      panel,
+      // A normal button, not pinned: a pinned bar would cover the score under the photo.
+      a.concerns.some((c) => !c.redFlag)
+        ? h("button", { class: "btn block", onclick: o.onTreat }, COPY.treat)
         : null,
       h("p", { class: "muted" }, COPY.disclaimer),
       h(
@@ -392,12 +424,5 @@ export function renderResults(
         h("button", { class: "link", onclick: o.onDelete }, COPY.deleteData),
       ),
     ),
-    a.concerns.some((c) => !c.redFlag)
-      ? h(
-          "div",
-          { class: "sticky" },
-          h("button", { class: "btn block", onclick: o.onTreat }, COPY.treat),
-        )
-      : null,
   );
 }

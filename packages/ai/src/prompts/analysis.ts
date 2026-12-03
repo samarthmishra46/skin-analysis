@@ -21,7 +21,7 @@ import {
   type ConcernId,
 } from "@repo/core";
 
-export const ANALYSIS_PROMPT_VERSION = "analysis-2026-12-01.1";
+export const ANALYSIS_PROMPT_VERSION = "analysis-2026-12-03.1";
 
 /**
  * Knowledge-base seam (plan §6). Phase 0–5: the static taxonomy. Phase 6 replaces this with
@@ -37,7 +37,7 @@ export const staticConcernGuidance: ConcernGuidanceProvider = () =>
       c.alwaysRedFlag ? "ALWAYS redFlag=true" : null,
     ].filter(Boolean);
     const subtypes = c.subtypes ? ` subtypes: ${c.subtypes.map((s) => s.id).join("|")}.` : "";
-    return `- ${id} — ${c.name}: ${c.description} Typical zones: ${c.typicalZones.join(", ")}. Default shape: ${c.defaultShape}.${subtypes}${flags.length ? ` [${flags.join("; ")}]` : ""}`;
+    return `- ${id} — ${c.name}: ${c.description} Typical zones: ${c.typicalZones.join(", ")}. Default shape: ${c.defaultShape}. Parameter: ${c.parameter ?? "none"}.${subtypes}${flags.length ? ` [${flags.join("; ")}]` : ""}`;
   }).join("\n");
 
 /** Overlay legend: number drawn on the zone image → zone id. */
@@ -73,18 +73,19 @@ export function buildAnalysisSystemPrompt(
 # How to report
 - Confidence is 0–1. Only include findings with confidence ≥ 0.5; omit the rest rather than guessing. Prefer fewer, accurate findings over long lists.
 - Concern score: 0–100, higher = more severe. severity must match the score: mild 0–33, moderate 34–66, severe 67–100.
-- Parameter scores: 0–100, higher = better (healthier-looking). Score every parameter exactly once.
+- Parameter scores: 0–100, higher = better (healthier-looking). Score every parameter exactly once. Keep scores consistent with findings: a parameter below 75 must have at least one reported concern for it (each concern lists the parameter it affects below), and a parameter with a moderate or severe concern must be below 75.
 - overallScore: 0–100, higher = healthier-looking skin overall; weigh the most visible concerns.
 - zones: use only zone ids from the list below; list the zones where the concern is actually visible (not just typical zones). Use full_face only for concerns that are truly global (dullness, uneven tone).
 - shape: "point" for discrete findings (individual spots, blackhead clusters, pimples), "area" for regional findings (under-eye darkness, forehead lines, pigmented patches).
-- points: for point findings, up to 12 normalized [0–1] coordinates in the ORIGINAL (first) image, x from the left edge, y from the top edge, each inside one of the listed zones. For area findings points may be empty.
+- points: for point findings, up to 24 normalized [0–1] coordinates in the ORIGINAL (first) image, x from the left edge, y from the top edge, each inside one of the listed zones. Mark each visible spot (pimples, dark spots, blackheads) or each clearly visible pore cluster as its own point, as precisely as you can; they are drawn on the photo. For area findings points may be empty.
 - subtype: only for concerns that list subtypes; otherwise null.
 - observation: one short, plain-language sentence a shopper understands, using "signs of"/"possible" where relevant.
 - strengths: 2–4 specific, honest positives (e.g. "Even tone across the forehead"). Positives make results credible.
 - ingredientPlan: 3–6 ingredients from the list, each targeting concerns you reported; priority 1 = most important. Respect the market restrictions given in the request. If any active is used, include broad_spectrum_spf for AM.
+- categoryNotes: one entry for each of these categories: acne, wrinkles, pigmentation, pores, dark_circles, oiliness, redness, texture (plus hydration, radiance or firmness when you reported a concern there). Each has 1–3 short, specific tips (one sentence each) for that category, based on what you saw: if nothing notable, say so and give one maintenance tip (e.g. "No significant acne detected. Continue your current routine and a non-comedogenic sunscreen."). Mention only ingredients from the list, never prescription-only actives, and never name a medical condition. For a category with a red flag, give one tip to see a dermatologist and no products.
 - routineNotes: 2–5 short practical notes (introducing actives slowly, patch testing, not combining strong exfoliants with retinoids on the same night, daily sunscreen).
 - disclaimer: "This is a cosmetic analysis, not a medical diagnosis."
-- If the photo is unusable (no face, more than one face, face largely covered, extremely blurry or dark), set imageQuality.usable=false, list the issues, return empty concerns, strengths, ingredientPlan and routineNotes, and give neutral scores of 50.
+- If the photo is unusable (no face, more than one face, face largely covered, extremely blurry or dark), set imageQuality.usable=false, list the issues, return empty concerns, strengths, ingredientPlan, routineNotes and categoryNotes, and give neutral scores of 50.
 
 # Images you receive
 1. The original selfie.

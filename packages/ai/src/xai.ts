@@ -94,6 +94,9 @@ interface XaiResponseBody {
     output_tokens?: number;
     input_tokens_details?: { cached_tokens?: number };
     output_tokens_details?: { reasoning_tokens?: number };
+    /** Billed cost in 1e-10 USD ("ticks"); seen on live responses (Dec 2026). */
+    cost_in_usd_ticks?: number;
+    /** Older/alternative field name, kept as a fallback. */
     cost_in_nano_usd?: number;
   };
   error?: { message?: string } | string | null;
@@ -170,11 +173,18 @@ export async function xaiStructured(req: XaiStructuredRequest): Promise<XaiStruc
 
   const model = json.model?.startsWith("grok") ? json.model : req.model;
   const u = json.usage ?? {};
+  // Opt-in: raw usage (counts only, no content) to check how xAI reports reasoning tokens.
+  if (process.env.XAI_LOG_USAGE === "1")
+    console.info(
+      "[xai] usage",
+      JSON.stringify({ model: json.model, status: json.status, usage: u }),
+    );
   const cached = u.input_tokens_details?.cached_tokens ?? 0;
   const usage: TokenUsage = {
     inputTokens: Math.max(0, (u.input_tokens ?? 0) - cached),
-    // Reasoning tokens are billed but reported separately from visible output.
-    outputTokens: (u.output_tokens ?? 0) + (u.output_tokens_details?.reasoning_tokens ?? 0),
+    // output_tokens already includes reasoning tokens (verified on a live response:
+    // input + output = total_tokens, and output ≥ reasoning).
+    outputTokens: u.output_tokens ?? 0,
     cacheCreationTokens: 0,
     cacheReadTokens: cached,
   };
@@ -184,9 +194,11 @@ export async function xaiStructured(req: XaiStructuredRequest): Promise<XaiStruc
     model,
     usage,
     costUsd:
-      typeof u.cost_in_nano_usd === "number"
-        ? round6(u.cost_in_nano_usd / 1e9)
-        : tableCost(model, usage),
+      typeof u.cost_in_usd_ticks === "number"
+        ? round6(u.cost_in_usd_ticks / 1e10)
+        : typeof u.cost_in_nano_usd === "number"
+          ? round6(u.cost_in_nano_usd / 1e9)
+          : tableCost(model, usage),
     refused: refused || json.incomplete_details?.reason === "content_filter",
     truncated: json.status === "incomplete" && json.incomplete_details?.reason !== "content_filter",
   };

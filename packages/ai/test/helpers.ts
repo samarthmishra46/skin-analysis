@@ -86,6 +86,14 @@ export function sampleAnalysis(): SkinAnalysis {
       },
     ],
     routineNotes: ["Use sunscreen daily.", "Ask about tretinoin."],
+    categoryNotes: [
+      { id: "pores", tips: ["Use a salicylic acid cleanser.", "Try tretinoin at night."] },
+      { id: "pores", tips: ["Duplicate entry."] },
+      {
+        id: "acne",
+        tips: ["Adapalene gel works well.", "This looks like rosacea.", "Keep it gentle."],
+      },
+    ],
     disclaimer: "whatever",
   };
 }

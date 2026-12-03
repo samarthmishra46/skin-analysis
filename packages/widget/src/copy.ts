@@ -53,6 +53,25 @@ export const COPY = {
   addAll: "Add full routine",
   added: "Added",
   noProducts: "No matching products yet. Look for these ingredients:",
+  resultsHeading: "Free Skin Analysis",
+  resultsSubheading:
+    "Use your camera to capture a photo and get an instant AI skin analysis with personalised recommendations.",
+  downloadPdf: "Download PDF",
+  preparingPdf: "Preparing…",
+  pdfFailed: "We couldn't create the PDF on this device.",
+  overviewTab: "Overview",
+  allTogether: "All conditions together",
+  grade: "Grade",
+  recommendation: "Our Recommendation",
+  categories: "Skin categories",
+  previous: "Previous",
+  next: "Next",
+  skinAge: "skin age",
+  sensitivity: "Signs of sensitivity",
+  photoAlt: "Your photo highlighting",
+  photoAltOverview: "Your photo with all highlighted areas",
+  reportTitle: "Skin Analysis Report",
+  reportRoutine: "Your routine",
 } as const;
 
 export const HINTS: Record<QualityHintId, string> = {

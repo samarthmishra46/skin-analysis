@@ -58,7 +58,7 @@ export default async function HostedScanPage({
       <skin-scan
         publishable-key={publishableKey}
         layout="inline"
-        heading={config.heading ?? "AI skin analysis"}
+        {...(config.heading ? { heading: config.heading } : {})}
         button-text={config.buttonText ?? "Analyse my skin"}
         accent-color={config.accentColor ?? "#7c3aed"}
         show-skin-age={config.showSkinAge === false ? "false" : "true"}

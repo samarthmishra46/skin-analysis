@@ -57,7 +57,7 @@ export const ConcernFindingSchema = z.object({
   score: Score.describe("0–100, higher is more severe"),
   confidence: Unit,
   zones: z.array(ZoneIdSchema).min(1),
-  points: z.array(NormalizedPointSchema).max(12),
+  points: z.array(NormalizedPointSchema).max(24),
   shape: z.enum(["point", "area"]),
   subtype: z.string().nullable(),
   observation: z.string().describe("One plain-language sentence"),
@@ -73,6 +73,11 @@ export const IngredientPlanItemSchema = z.object({
   cautions: z.string().nullable(),
 });
 
+export const CategoryNoteSchema = z.object({
+  id: ParameterIdSchema,
+  tips: z.array(z.string()).describe("1–3 short, practical tips for this category"),
+});
+
 export const SkinAnalysisSchema = z.object({
   imageQuality: ImageQualitySchema,
   profile: SkinProfileSchema,
@@ -81,6 +86,7 @@ export const SkinAnalysisSchema = z.object({
   strengths: z.array(z.string()),
   ingredientPlan: z.array(IngredientPlanItemSchema),
   routineNotes: z.array(z.string()),
+  categoryNotes: z.array(CategoryNoteSchema),
   disclaimer: z.string(),
 });
 
@@ -90,6 +96,7 @@ export type Severity = z.infer<typeof SeveritySchema>;
 export type SkinProfile = z.infer<typeof SkinProfileSchema>;
 export type ParameterScore = z.infer<typeof ParameterScoreSchema>;
 export type ConcernFinding = z.infer<typeof ConcernFindingSchema>;
+export type CategoryNote = z.infer<typeof CategoryNoteSchema>;
 export type IngredientPlanItem = z.infer<typeof IngredientPlanItemSchema>;
 export type SkinAnalysis = z.infer<typeof SkinAnalysisSchema>;
 

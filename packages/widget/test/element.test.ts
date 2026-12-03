@@ -3,7 +3,7 @@ import type { SkinAnalysis } from "@repo/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { getAnonId } from "../src/api";
 import { hexToRgba } from "../src/scan-animation";
-import { buildMarkers, renderResults } from "../src/results";
+import { buildSlides, renderResults, skinToneLabel } from "../src/results";
 
 beforeAll(async () => {
   await import("../src/index");
@@ -85,46 +85,87 @@ const analysis: SkinAnalysis = {
     },
   ],
   routineNotes: [],
+  categoryNotes: [{ id: "pores", tips: ["Use a salicylic acid cleanser 3 times a week."] }],
   disclaimer: "This is a cosmetic analysis, not a medical diagnosis.",
 };
 const landmarks = canonicalLandmarksFor(900, 1200);
 
+const baseOpts = {
+  analysis,
+  photo: { dataUrl: "data:,", width: 900, height: 1200 },
+  landmarks,
+  demo: true,
+  showSkinAge: true,
+  seed: "scan-1",
+  onTreat: () => {},
+  onRetake: () => {},
+  onDelete: () => {},
+};
+
 describe("results", () => {
-  it("builds markers: model points outside the zone snap to the zone; global concerns are list-only", () => {
-    const markers = buildMarkers(analysis, landmarks);
-    expect(markers.map((m) => m.concern.concernId)).toEqual([
-      "blackheads",
+  it("builds an Overview slide plus one slide per category", () => {
+    const { slides } = buildSlides(analysis, { landmarks, width: 900, height: 1200, seed: "s" });
+    expect(slides.map((sl) => sl.key)).toEqual([
+      "overview",
+      "acne",
+      "wrinkles",
+      "pigmentation",
+      "pores",
       "dark_circles",
-      "lesion_to_check",
+      "oiliness",
+      "redness",
+      "texture",
+      "radiance", // dullness was found → extra tab
     ]);
-    const pin = markers[0]!.pins[0]!;
-    expect(pin.x).toBeGreaterThan(0.4); // (0.1, 0.1) was outside the nose → replaced
-    expect(markers[1]!.zones).toEqual(["left_under_eye", "right_under_eye"]);
+    // Overview combines the pores, dark circles and red-flag layers (full_face is list-only).
+    expect(slides[0]!.layers.map((l) => l.category)).toEqual(["pores", "dark_circles", null]);
+    expect(slides.find((sl) => sl.key === "acne")!.layers[0]!.shapes).toHaveLength(0);
   });
 
-  it("renders the red-flag card first, the score, and a treat button", () => {
-    const el = renderResults(
-      {
-        analysis,
-        photo: { dataUrl: "data:,", width: 900, height: 1200 },
-        landmarks,
-        demo: true,
-        showSkinAge: true,
-        onTreat: () => {},
-        onRetake: () => {},
-        onDelete: () => {},
-      },
-      { showCard: () => {} },
-    );
+  it("renders header, carousel, graded tabs and the overview panel", () => {
+    const el = renderResults({ ...baseOpts, onDownloadPdf: async () => {} });
     const text = el.textContent ?? "";
+    expect(text).toContain("Free Skin Analysis");
+    expect(text).toContain("Download PDF");
     expect(text).toContain("Please consult a dermatologist");
-    expect(text.indexOf("Please consult a dermatologist")).toBeLessThan(text.indexOf("Skin score"));
-    expect(text).toContain("Skin age: ~28");
+    expect(text.indexOf("Please consult a dermatologist")).toBeLessThan(
+      text.indexOf("All conditions together"),
+    );
+    expect(text).toContain("74/ 100 · oily · Tan · skin age ~28");
     expect(text).toContain("Demo result");
-    expect(el.querySelectorAll("g.marker")).toHaveLength(3);
+    expect(el.querySelectorAll(".slide")).toHaveLength(10);
+    const tabs = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(tabs.map((t) => t.textContent)).toContain("Pores C");
+    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(el.querySelector<HTMLButtonElement>(".nav.prev")!.disabled).toBe(true);
     expect(
       [...el.querySelectorAll("button")].some((b) => b.textContent === "Treat these issues"),
     ).toBe(true);
+  });
+
+  it("selecting a tab shows that category's grade, findings and tips", () => {
+    const el = renderResults(baseOpts);
+    const pores = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (t) => t.dataset.key === "pores",
+    )!;
+    pores.click();
+    expect(pores.getAttribute("aria-selected")).toBe("true");
+    expect(el.querySelector(".detail-title")!.textContent).toBe("Pores");
+    expect(el.querySelector(".detail-sub")!.textContent).toBe("Grade CModerate");
+    expect(el.querySelector(".panel")!.textContent).toContain("Signs of blackheads.");
+    expect(el.querySelector(".panel")!.textContent).toContain("salicylic acid cleanser 3 times");
+    expect(el.querySelector<HTMLButtonElement>(".nav.prev")!.disabled).toBe(false);
+    expect(el.querySelector(".scorebar")!.classList.contains("hidden")).toBe(true);
+    el.querySelector<HTMLButtonElement>(".nav.next")!.click();
+    expect(el.querySelector(".detail-title")!.textContent).toBe("Dark Circles");
+  });
+
+  it("hides the PDF button when disabled and maps tone words with an override", () => {
+    const el = renderResults({ ...baseOpts, pdf: false, onDownloadPdf: async () => {} });
+    expect(el.querySelector(".pdf-btn")).toBeNull();
+    expect(skinToneLabel("III")).toBe("Wheatish");
+    expect(skinToneLabel("III", "a,b,c,d,e,f")).toBe("c");
+    expect(skinToneLabel("III", "too,few")).toBe("Wheatish");
   });
 });
 

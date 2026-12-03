@@ -5,6 +5,9 @@
     shop="{{ shop.permanent_domain }}"
     layout="{{ block.settings.layout }}"
     heading="{{ block.settings.heading | escape }}"
+    subheading="{{ block.settings.subheading | escape }}"
+    pdf="{% if block.settings.show_pdf %}on{% else %}off{% endif %}"
+    {% if block.settings.tone_labels != blank %}tone-labels="{{ block.settings.tone_labels | escape }}"{% endif %}
     button-text="{{ block.settings.button_text | escape }}"
     accent-color="{{ block.settings.accent_color }}"
     show-skin-age="{{ block.settings.show_skin_age }}"
@@ -42,7 +45,11 @@
   "name": "AI Skin Analyzer",
   "target": "section",
   "settings": [
-    { "type": "text", "id": "heading", "label": "Heading", "default": "Find your skincare routine" },
+    { "type": "text", "id": "heading", "label": "Heading", "default": "Free Skin Analysis" },
+    {
+      "type": "textarea", "id": "subheading", "label": "Subheading",
+      "default": "Use your camera to capture a photo and get an instant AI skin analysis with personalised recommendations."
+    },
     { "type": "text", "id": "button_text", "label": "Button text", "default": "Analyse my skin" },
     { "type": "color", "id": "accent_color", "label": "Accent colour", "default": "#7c3aed" },
     {
@@ -53,6 +60,11 @@
       ]
     },
     { "type": "checkbox", "id": "show_skin_age", "label": "Show skin age estimate", "default": false },
+    { "type": "checkbox", "id": "show_pdf", "label": "Show \"Download PDF\" on results", "default": true },
+    {
+      "type": "text", "id": "tone_labels", "label": "Skin tone words (optional)",
+      "info": "Six comma-separated words for lightest to deepest, e.g. Fair, Light, Wheatish, Tan, Brown, Deep"
+    },
     { "type": "header", "content": "Routine tiers to show" },
     { "type": "checkbox", "id": "show_core", "label": "Core", "default": true },
     { "type": "checkbox", "id": "show_supporting", "label": "Supporting", "default": true },

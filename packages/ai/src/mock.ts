@@ -6,13 +6,19 @@
 
 import { createHash } from "node:crypto";
 import {
+  CATEGORIES,
   CONCERNS,
+  CORE_CATEGORY_IDS,
   PARAMETER_IDS,
-  resolveMarkerPoint,
+  samplePointsInShape,
+  seededRandom,
+  severityFromScore,
+  zoneShape,
   type ConcernId,
   type Point,
   type ScanProgressStage,
   type SkinAnalysis,
+  type ZoneId,
 } from "@repo/core";
 
 export const MOCK_MODEL = "mock";
@@ -26,52 +32,97 @@ function rng(seed: Buffer) {
   };
 }
 
-const POOL: ConcernId[] = [
-  "blackheads",
-  "enlarged_pores",
-  "dark_circles",
-  "post_inflammatory_hyperpigmentation",
-  "uneven_skin_tone",
-  "excess_oil",
-  "fine_lines",
-  "dehydration",
-  "inflammatory_acne",
-  "forehead_lines",
+interface MockSpec {
+  id: ConcernId;
+  zones: ZoneId[];
+  /** Points to place for point findings (0 for area findings). */
+  points: number;
+  /** Score range (concern severity, higher = worse). */
+  score: [number, number];
+}
+
+/** Always present, so the demo shows every overlay style. */
+const CORE: MockSpec[] = [
+  { id: "inflammatory_acne", zones: ["left_cheek", "chin"], points: 2, score: [15, 30] },
+  { id: "forehead_lines", zones: ["forehead"], points: 0, score: [25, 45] },
+  { id: "crows_feet", zones: ["left_crows_feet", "right_crows_feet"], points: 0, score: [20, 32] },
+  {
+    id: "dark_spots",
+    zones: ["forehead", "left_cheek", "right_cheek"],
+    points: 5,
+    score: [15, 32],
+  },
+  {
+    id: "enlarged_pores",
+    zones: ["nose_tip", "left_cheek", "right_cheek", "forehead"],
+    points: 20,
+    score: [36, 60],
+  },
+  { id: "dark_circles", zones: ["left_under_eye", "right_under_eye"], points: 0, score: [20, 45] },
 ];
 
-export function mockAnalysis(image: Buffer, landmarks?: readonly Point[] | null): SkinAnalysis {
-  const r = rng(createHash("sha256").update(image).digest());
-  const count = 3 + Math.floor(r() * 3);
-  const start = Math.floor(r() * POOL.length);
-  const picked = Array.from({ length: count }, (_, k) => POOL[(start + k) % POOL.length]!);
+/** Some of these, picked per image. */
+const OPTIONAL: MockSpec[] = [
+  { id: "excess_oil", zones: ["forehead", "nose_bridge", "nose_tip"], points: 0, score: [35, 55] },
+  { id: "redness", zones: ["left_cheek", "right_cheek"], points: 0, score: [15, 30] },
+  { id: "rough_texture", zones: ["left_cheek", "right_cheek"], points: 0, score: [15, 30] },
+  { id: "dehydration", zones: ["left_cheek", "right_cheek"], points: 0, score: [15, 30] },
+];
 
-  const concerns = picked.map((id) => {
-    const def = CONCERNS[id];
-    const zones = def.typicalZones.filter((z) => z !== "full_face").slice(0, 2);
-    const useZones = zones.length ? zones : (["full_face"] as const).slice();
-    const score = Math.round(15 + r() * 60);
-    const severity = score >= 67 ? "severe" : score >= 34 ? "moderate" : "mild";
-    const points =
-      def.defaultShape === "point" && landmarks && landmarks.length >= 468
-        ? [resolveMarkerPoint(landmarks, useZones).point]
-        : [];
+function round3(p: Point): Point {
+  return { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 };
+}
+
+export function mockAnalysis(image: Buffer, landmarks?: readonly Point[] | null): SkinAnalysis {
+  const digest = createHash("sha256").update(image).digest();
+  const r = rng(digest);
+  const hasMesh = !!landmarks && landmarks.length >= 468;
+  const specs = [...CORE, ...OPTIONAL.filter(() => r() > 0.4)];
+
+  const concerns = specs.map((spec) => {
+    const def = CONCERNS[spec.id];
+    const score = Math.round(spec.score[0] + r() * (spec.score[1] - spec.score[0]));
+    let points: Point[] = [];
+    if (spec.points > 0 && hasMesh) {
+      const rand = seededRandom(`${digest.toString("hex")}:${spec.id}`);
+      const per = Math.ceil(spec.points / spec.zones.length);
+      points = spec.zones
+        .flatMap((z) => samplePointsInShape(zoneShape(landmarks, z), per, rand, 0.012))
+        .slice(0, spec.points)
+        .map(round3);
+    }
     return {
-      concernId: id,
-      severity: severity as "mild" | "moderate" | "severe",
+      concernId: spec.id,
+      severity: severityFromScore(score),
       score,
       confidence: Math.round((0.6 + r() * 0.35) * 100) / 100,
-      zones: [...useZones],
-      points: points.map((p) => ({
-        x: Math.round(p.x * 1000) / 1000,
-        y: Math.round(p.y * 1000) / 1000,
-      })),
-      shape: def.defaultShape,
-      subtype: id === "dark_circles" ? "pigmented" : null,
+      zones: [...spec.zones],
+      points,
+      shape: spec.points > 0 ? ("point" as const) : ("area" as const),
+      subtype: spec.id === "dark_circles" ? "pigmented" : null,
       observation: `Signs of ${def.name.toLowerCase()} (demo result).`,
       redFlag: false,
       redFlagReason: null,
     };
   });
+
+  // Parameter scores consistent with the findings (higher = better).
+  const worst = new Map<string, number>();
+  for (const c of concerns) {
+    const p = CONCERNS[c.concernId].parameter;
+    if (p) worst.set(p, Math.max(worst.get(p) ?? 0, c.score));
+  }
+  const parameters = PARAMETER_IDS.map((id) => {
+    const w = worst.get(id);
+    return { id, score: w == null ? Math.round(78 + r() * 18) : Math.min(74, 100 - w) };
+  });
+
+  const categoryNotes = PARAMETER_IDS.filter(
+    (id) => (CORE_CATEGORY_IDS as readonly string[]).includes(id) || worst.has(id),
+  ).map((id) => ({
+    id,
+    tips: [...(worst.has(id) ? CATEGORIES[id].tips.found : CATEGORIES[id].tips.clear)],
+  }));
 
   const ingredientPlan = concerns.slice(0, 4).map((c, i) => ({
     ingredient: CONCERNS[c.concernId].helpfulIngredients[0]!,
@@ -88,10 +139,10 @@ export function mockAnalysis(image: Buffer, landmarks?: readonly Point[] | null)
       sensitivity: r() > 0.7,
       fitzpatrickEstimate: (["III", "IV", "V"] as const)[Math.floor(r() * 3)]!,
       undertone: (["warm", "neutral", "olive"] as const)[Math.floor(r() * 3)]!,
-      overallScore: Math.round(55 + r() * 35),
+      overallScore: Math.round(62 + r() * 25),
       skinAgeEstimate: Math.round(22 + r() * 15),
     },
-    parameters: PARAMETER_IDS.map((id) => ({ id, score: Math.round(45 + r() * 50) })),
+    parameters,
     concerns,
     strengths: [
       "Good overall hydration on the cheeks (demo)",
@@ -103,6 +154,7 @@ export function mockAnalysis(image: Buffer, landmarks?: readonly Point[] | null)
       "Introduce one new active at a time and patch test first.",
       "Use sunscreen every morning.",
     ],
+    categoryNotes,
     disclaimer: "This is a cosmetic analysis, not a medical diagnosis.",
   };
 }

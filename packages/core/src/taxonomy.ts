@@ -1,4 +1,5 @@
 /** Zod-free entry point for browser bundles (the widget): taxonomy, zones and geometry only. */
+export * from "./categories";
 export * from "./concerns";
 export * from "./geometry";
 export * from "./ingredients";

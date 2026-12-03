@@ -5,6 +5,7 @@
 
 import {
   CONCERNS,
+  RED_FLAG_TIP,
   findProhibitedActives,
   INGREDIENTS,
   PARAMETER_IDS,
@@ -12,6 +13,10 @@ import {
   type ConcernId,
   type SkinAnalysis,
 } from "@repo/core";
+
+/** Condition names consumer tips must never use (cosmetic product, not a diagnosis). */
+const DISEASE_WORDS =
+  /\b(melasma|rosacea|eczema|psoriasis|melanoma|carcinoma|dermatitis|acne vulgaris|infection)\b/i;
 
 export const DISCLAIMER = "This is a cosmetic analysis, not a medical diagnosis.";
 
@@ -110,6 +115,40 @@ export function sanitizeAnalysis(input: SkinAnalysis, opts: SanitizeOptions): Sa
   a.ingredientPlan = a.ingredientPlan.filter((i) => i.targetsConcerns.length > 0);
 
   a.routineNotes = a.routineNotes.filter((n) => findProhibitedActives(n).length === 0);
+
+  // Category tips: one entry per category, ≤3 short tips, no prohibited/Rx actives, no
+  // disease names; categories with a red flag get the dermatologist note instead.
+  const rxNames = Object.values(INGREDIENTS)
+    .filter((i) => i.prescriptionIn?.includes(market))
+    .map((i) => i.name.toLowerCase());
+  const flaggedCategories = new Set(
+    a.concerns.filter((c) => c.redFlag).map((c) => CONCERNS[c.concernId].parameter),
+  );
+  const seenCategories = new Set<string>();
+  a.categoryNotes = (a.categoryNotes ?? [])
+    .filter((n) => !seenCategories.has(n.id) && seenCategories.add(n.id))
+    .map((n) => {
+      if (flaggedCategories.has(n.id)) return { id: n.id, tips: [RED_FLAG_TIP] };
+      const tips = n.tips
+        .map((t) => t.trim())
+        .filter((t) => {
+          if (!t) return false;
+          const lower = t.toLowerCase();
+          if (findProhibitedActives(t).length || rxNames.some((r) => lower.includes(r))) {
+            warnings.push(`dropped category tip for ${n.id}: restricted active`);
+            return false;
+          }
+          if (DISEASE_WORDS.test(t)) {
+            warnings.push(`dropped category tip for ${n.id}: names a condition`);
+            return false;
+          }
+          return true;
+        })
+        .map((t) => (t.length > 220 ? `${t.slice(0, 217).trimEnd()}…` : t))
+        .slice(0, 3);
+      return { id: n.id, tips };
+    })
+    .filter((n) => n.tips.length > 0);
   a.strengths = a.strengths.filter((s) => findProhibitedActives(s).length === 0);
 
   a.profile.overallScore = Math.round(Math.min(100, Math.max(0, a.profile.overallScore)));
@@ -119,6 +158,7 @@ export function sanitizeAnalysis(input: SkinAnalysis, opts: SanitizeOptions): Sa
     a.concerns = [];
     a.ingredientPlan = [];
     a.strengths = [];
+    a.categoryNotes = [];
   }
 
   a.disclaimer = DISCLAIMER;

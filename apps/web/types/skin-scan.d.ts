@@ -5,6 +5,11 @@ type SkinScanAttributes = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLEle
   "api-base"?: string;
   layout?: "inline" | "modal";
   heading?: string;
+  subheading?: string;
+  /** "off" hides the results Download PDF button. */
+  pdf?: "on" | "off";
+  /** Six comma-separated skin-tone words for Fitzpatrick I–VI. */
+  "tone-labels"?: string;
   "button-text"?: string;
   "accent-color"?: string;
   "show-skin-age"?: "true" | "false";

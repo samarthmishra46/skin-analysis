@@ -7,7 +7,9 @@
  *   shop           Shopify shop domain → proxy mode via /apps/skinscan/api/v1, cart via /cart/add.js
  *   layout         "modal" (default: launcher button opens a dialog) | "inline"
  *   floating       "right" | "left": fixed launcher (Shopify app embed)
- *   heading, button-text, accent-color, show-skin-age ("true"/"false"), tiers ("core,supporting,optional")
+ *   heading, subheading, button-text, accent-color, show-skin-age ("true"/"false"), tiers ("core,supporting,optional")
+ *   pdf            "off" hides the results "Download PDF" button
+ *   tone-labels    six comma-separated skin-tone words for Fitzpatrick I–VI (default Fair…Deep)
  *   assets-base    self-hosted MediaPipe assets
  *   privacy-url    link to the full privacy notice (default: <script origin>/privacy in direct mode)
  *   turnstile-sitekey  Cloudflare Turnstile site key (hosted page bot protection)
@@ -15,7 +17,7 @@
  *
  * Events (bubbling, composed): skinscan:open, skinscan:close, skinscan:consent,
  *   skinscan:scan-complete {scanId, result}, skinscan:recommendations {scanId, result},
- *   skinscan:add-to-cart {scanId, items}
+ *   skinscan:add-to-cart {scanId, items}, skinscan:report-download {scanId}
  */
 
 import type { RecommendationResult, RecommendedProduct, SkinAnalysis, Tier } from "@repo/core";
@@ -29,6 +31,7 @@ import {
   ScannerUnavailableError,
   type Landmarker,
 } from "./mediapipe";
+import { buildReport, reportFilename, saveFile } from "./report";
 import { renderResults } from "./results";
 import { renderRoutine } from "./routine";
 import { ScanAnimation } from "./scan-animation";
@@ -47,13 +50,19 @@ const SCRIPT_KEY =
     : "";
 
 export class SkinScanElement extends HTMLElement {
-  static observedAttributes = ["accent-color", "heading", "button-text", "layout", "floating"];
+  static observedAttributes = [
+    "accent-color",
+    "heading",
+    "subheading",
+    "button-text",
+    "layout",
+    "floating",
+  ];
 
   private root: ShadowRoot;
   private view: View = "closed";
   private container!: HTMLElement;
   private sheet: HTMLElement | null = null;
-  private cardHost = h("div");
   private api!: Api;
   private consentId: string | null = null;
   private photo: CapturedPhoto | null = null;
@@ -73,7 +82,7 @@ export class SkinScanElement extends HTMLElement {
     this.root.innerHTML = "";
     this.root.append(h("style", {}, STYLES));
     this.container = h("div");
-    this.root.append(this.container, this.cardHost);
+    this.root.append(this.container);
     this.applyAccent();
     this.api = new Api(this.transport(), getAnonId());
     this.view = this.isInline ? "intro" : "closed";
@@ -179,7 +188,6 @@ export class SkinScanElement extends HTMLElement {
     this.animation = null;
     this.abort?.abort();
     this.abort = null;
-    this.cardHost.replaceChildren();
   }
 
   private render() {
@@ -204,7 +212,11 @@ export class SkinScanElement extends HTMLElement {
           "div",
           { class: "inline-card", style: "display:grid;gap:12px" },
           h("h2", {}, this.getAttribute("heading") || COPY.heading),
-          h("p", { class: "muted", style: "font-size:15px" }, COPY.subheading),
+          h(
+            "p",
+            { class: "muted", style: "font-size:15px" },
+            this.getAttribute("subheading") || COPY.subheading,
+          ),
           h(
             "button",
             { class: "btn", onclick: () => this.open(), style: "justify-self:start" },
@@ -236,7 +248,11 @@ export class SkinScanElement extends HTMLElement {
         { class: "topbar" },
         this.view === "routine"
           ? h("button", { class: "btn ghost", onclick: () => this.go("results") }, "← Results")
-          : h("span", { class: "title" }, this.getAttribute("heading") || COPY.heading),
+          : h(
+              "span",
+              { class: "title" },
+              this.view === "results" ? "" : this.getAttribute("heading") || COPY.heading,
+            ),
         h(
           "button",
           { class: "icon-btn", "aria-label": COPY.close, onclick: () => this.close() },
@@ -276,19 +292,22 @@ export class SkinScanElement extends HTMLElement {
       case "scanning":
         return this.scanningView();
       case "results":
-        return renderResults(
-          {
-            analysis: this.scan!.result as SkinAnalysis,
-            photo: this.photo!,
-            landmarks: this.photo!.landmarks,
-            demo: this.scan!.demo,
-            showSkinAge: this.showSkinAge,
-            onTreat: () => void this.showRoutine(),
-            onRetake: () => this.go("capture"),
-            onDelete: () => void this.deleteScan(),
-          },
-          { showCard: (el) => this.cardHost.replaceChildren(...(el ? [el] : [])) },
-        );
+        return renderResults({
+          analysis: this.scan!.result as SkinAnalysis,
+          photo: this.photo!,
+          landmarks: this.photo!.landmarks,
+          demo: this.scan!.demo,
+          showSkinAge: this.showSkinAge,
+          seed: this.scan!.id,
+          heading: this.getAttribute("heading") || undefined,
+          subheading: this.getAttribute("subheading") || undefined,
+          toneLabels: this.getAttribute("tone-labels"),
+          pdf: !/^(off|false|0)$/i.test(this.getAttribute("pdf") ?? ""),
+          onDownloadPdf: () => this.downloadReport(),
+          onTreat: () => void this.showRoutine(),
+          onRetake: () => this.go("capture"),
+          onDelete: () => void this.deleteScan(),
+        });
       case "routine":
         return this.recommendations
           ? renderRoutine({
@@ -579,20 +598,58 @@ export class SkinScanElement extends HTMLElement {
     }
   }
 
+  private async loadRecommendations(): Promise<RecommendationResult> {
+    if (this.recommendations) return this.recommendations;
+    const scanId = this.scan!.id;
+    const { recommendations } = (await this.api.getRecommendations(scanId)) as {
+      recommendations: RecommendationResult;
+    };
+    this.recommendations = recommendations;
+    this.emit("skinscan:recommendations", { scanId, result: recommendations });
+    return recommendations;
+  }
+
   private async showRoutine() {
     if (!this.scan) return;
     this.go("routine");
     if (this.recommendations) return;
     try {
-      const { recommendations } = (await this.api.getRecommendations(this.scan.id)) as {
-        recommendations: RecommendationResult;
-      };
-      this.recommendations = recommendations;
-      this.emit("skinscan:recommendations", { scanId: this.scan.id, result: recommendations });
+      await this.loadRecommendations();
       if (this.view === "routine") this.render();
     } catch (e) {
       this.fail(e instanceof Error ? e.message : "Couldn't load recommendations.");
     }
+  }
+
+  /** Build the PDF report in the browser (includes the routine when it can be loaded). */
+  private async downloadReport(): Promise<void> {
+    if (!this.scan || !this.photo) return;
+    const scan = this.scan;
+    const photo = this.photo;
+    // Include the routine if it's ready (or arrives quickly); never hold the PDF on a slow
+    // ranking call.
+    const recommendations = await Promise.race([
+      this.loadRecommendations().catch(() => null),
+      new Promise<null>((res) => setTimeout(() => res(null), 6000)),
+    ]);
+    const font = getComputedStyle(this).getPropertyValue("--ss-font").trim() || "sans-serif";
+    const blob = await buildReport(
+      {
+        analysis: scan.result as SkinAnalysis,
+        photo,
+        landmarks: photo.landmarks,
+        seed: scan.id,
+        heading: this.getAttribute("heading"),
+        toneLabels: this.getAttribute("tone-labels"),
+        showSkinAge: this.showSkinAge,
+        demo: scan.demo,
+        recommendations,
+        tiers: this.tiers,
+      },
+      font,
+    );
+    await saveFile(blob, reportFilename());
+    this.emit("skinscan:report-download", { scanId: scan.id });
   }
 
   private async addToCart(products: RecommendedProduct[]): Promise<void> {

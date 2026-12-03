@@ -138,6 +138,7 @@ const sample: SkinAnalysis = {
     },
   ],
   routineNotes: ["Use sunscreen every morning."],
+  categoryNotes: [{ id: "pores", tips: ["Use a salicylic acid cleanser 3 times a week."] }],
   disclaimer: "This is a cosmetic analysis, not a medical diagnosis.",
 };
 

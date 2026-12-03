@@ -140,3 +140,55 @@ export function resolveMarkerPoint(
   }
   return { point: zoneLabelPoint(landmarks, zones[0]!), source: "zone" };
 }
+
+/** Small deterministic PRNG (FNV-1a seed → mulberry32). Same seed, same sequence. */
+export function seededRandom(seed: string): () => number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Up to `count` points spread inside the shape (rejection sampling in its bounding box,
+ * with a minimum spacing so dots don't clump). Deterministic for a given `rand`.
+ */
+export function samplePointsInShape(
+  shape: ZoneShape,
+  count: number,
+  rand: () => number,
+  minSpacing = 0,
+): Point[] {
+  const xs = shape.outer.map((p) => p.x);
+  const ys = shape.outer.map((p) => p.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  const w = Math.max(...xs) - minX;
+  const h = Math.max(...ys) - minY;
+  const out: Point[] = [];
+  for (let tries = 0; out.length < count && tries < count * 40; tries++) {
+    const p = { x: minX + rand() * w, y: minY + rand() * h };
+    if (!pointInShape(p, shape)) continue;
+    if (minSpacing > 0 && out.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < minSpacing)) continue;
+    out.push(p);
+  }
+  return out;
+}
+
+/** Axis-aligned bounding box of a set of points. */
+export function boundsOf(points: readonly Point[]): { x: number; y: number; w: number; h: number } {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
