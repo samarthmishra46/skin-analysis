@@ -153,10 +153,18 @@ ok("resubmitting the same image returns the cached result");
 
 // 7. Recommendations: tiered routine from the demo catalog, cached on the second call.
 {
-  const { res, body } = await call(`/api/v1/scans/${scanId}/recommendations`, {
+  // 202 {status:"pending"} while ranking (live models); poll until ready.
+  let { res, body } = await call(`/api/v1/scans/${scanId}/recommendations`, {
     method: "POST",
     headers: { "x-anon-id": anonId },
   });
+  for (let i = 0; res.status === 202 && i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    ({ res, body } = await call(`/api/v1/scans/${scanId}/recommendations`, {
+      method: "POST",
+      headers: { "x-anon-id": anonId },
+    }));
+  }
   if (res.status !== 200) fail(`recommendations ${res.status} ${JSON.stringify(body)}`);
   const products = body.recommendations.products as {
     tier: string;

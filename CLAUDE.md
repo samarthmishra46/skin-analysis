@@ -204,10 +204,25 @@ pnpm --filter @repo/core test # one package
   fallback (also mock mode). Runs via `after()`; `/api/cron/enrich` (Bearer `CRON_SECRET`) is the
   safety net.
 - Ranking: `prefilter` (stock, market Rx, sensitivity, concern × severity + plan overlap + skin
-  type, top 30 + basics) → model ranking (structured output, fallback "default") →
+  type, top 30 + basics) → model ranking (`rankModel`, default = the enrich model, `RANK_EFFORT`
+  default low, hard budget `RANK_TIMEOUT_MS` default 40 s → deterministic ranker; override with
+  `XAI_RANK_MODEL` / `ANTHROPIC_RANK_MODEL`. Live test on the same scan: grok-4.7 medium 90 s
+  ≈ $0.06, grok-4.7 low 47 s $0.036, grok-4.3 low 27 s $0.012, identical picks) (structured output, fallback "default") →
   `validatePicks` (unknown ids dropped, one per step, max 2 serums AM/PM, ≤1 strong exfoliant,
   sunscreen rule, exactly 3 core, 5–8 total, backfill) → `RecommendationResult`. Deterministic
   ranker = mock mode + failure fallback. Cached per (scan, catalogVersion).
+- `POST /scans/:id/recommendations` is **asynchronous**: it claims the job (Recommendation doc
+  with `pendingUntil`, unique index stops a second ranking), waits ≤6 s, else answers 202
+  `{status:"pending", retryAfterMs}` and finishes in `after()`. Clients repeat the POST until
+  200 (widget `getRecommendations` polls, retries 5xx/network, gives up after 120 s). Reason: a
+  live ranking outlasted Vercel's 60 s `maxDuration` and any proxy timeout (Shopify app proxy
+  timeout is undocumented) → "Something went wrong". The widget prefetches the routine as soon
+  as results show (one ranking per completed scan, ~$0.01 with grok-4.3), so "Treat these issues"
+  is usually instant; routine errors show an inline "Try again" (not the retake screen).
+- Routine view numbers products in priority order (core tier first, then ranker order), "#1 Best
+  match" badge, and a "Picked from our catalogue for your …" line.
+- Changing a Mongoose schema (e.g. `pendingUntil`) needs a `pnpm dev` restart: `defineModel()`
+  keeps the old compiled model across hot reloads, and strict mode drops unknown fields.
 - `cartId`: Shopify numeric variant id (from GID) or the brand's variant id/SKU.
 - Demo catalog: 40 fictional products in `@repo/core/testing` (`DEMO_CATALOG`), seeded by
   `pnpm db:seed`.

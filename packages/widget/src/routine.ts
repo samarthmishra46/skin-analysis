@@ -27,7 +27,11 @@ export interface RoutineOptions {
   onAdd: (products: RecommendedProduct[]) => Promise<void>;
 }
 
-function productCard(p: RecommendedProduct, onAdd: RoutineOptions["onAdd"]): HTMLElement {
+function productCard(
+  p: RecommendedProduct,
+  onAdd: RoutineOptions["onAdd"],
+  rank: number,
+): HTMLElement {
   const btn = h(
     "button",
     { class: "btn", style: "padding:8px 14px;min-height:36px;font-size:13px" },
@@ -57,7 +61,12 @@ function productCard(p: RecommendedProduct, onAdd: RoutineOptions["onAdd"]): HTM
     : h("span", { class: "title" }, p.title);
   return h(
     "article",
-    { class: "product" },
+    { class: "product", "data-rank": rank },
+    h(
+      "span",
+      { class: `rank${rank === 1 ? " best" : ""}`, "aria-label": `Priority ${rank}` },
+      rank === 1 ? `#1 ${COPY.bestMatch}` : `#${rank}`,
+    ),
     p.imageUrl
       ? h("img", { src: p.imageUrl, alt: "", loading: "lazy" })
       : h("div", { style: "width:76px;height:76px;border-radius:10px;background:var(--ss-soft)" }),
@@ -117,10 +126,24 @@ function routineList(products: RecommendedProduct[], time: "AM" | "PM"): HTMLEle
 }
 
 export function renderRoutine(o: RoutineOptions): HTMLElement {
-  const products = o.result.products.filter((p) => o.tiers.includes(p.tier));
+  // Priority order = display order: tiers (core first), then the ranker's order within a tier.
+  const products = o.tiers.flatMap((tier) =>
+    o.result.products.filter((p) => p.tier === tier && o.tiers.includes(p.tier)),
+  );
+  const rankOf = new Map(products.map((p, i) => [p, i + 1]));
+  const targets = [...new Set(products.flatMap((p) => p.addressesConcerns))]
+    .slice(0, 4)
+    .map((c) => concernDisplayName(c).toLowerCase());
   const productsPane = h(
     "div",
     { style: "display:grid;gap:18px" },
+    targets.length
+      ? h(
+          "p",
+          { class: "picked-for" },
+          `${COPY.pickedFor} ${targets.join(", ")}. ${COPY.priorityHint}`,
+        )
+      : null,
     ...o.tiers
       .map((tier) => {
         const items = products.filter((p) => p.tier === tier);
@@ -134,7 +157,7 @@ export function renderRoutine(o: RoutineOptions): HTMLElement {
             h("h3", {}, TIER_LABELS[tier].title),
             h("p", { class: "muted" }, TIER_LABELS[tier].sub),
           ),
-          ...items.map((p) => productCard(p, o.onAdd)),
+          ...items.map((p) => productCard(p, o.onAdd, rankOf.get(p)!)),
         );
       })
       .filter((x): x is HTMLElement => x !== null),

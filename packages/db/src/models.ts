@@ -208,7 +208,10 @@ const recommendationSchema = new Schema(
   {
     scanId: { type: ObjectId, ref: "Scan", required: true },
     catalogVersion: { type: String, required: true },
-    result: { type: Schema.Types.Mixed, required: true },
+    /** Absent while the ranking is running (see `pendingUntil`). */
+    result: { type: Schema.Types.Mixed },
+    /** Set while a request is ranking; others wait instead of starting a second ranking. */
+    pendingUntil: { type: Date },
     model: { type: String },
     promptVersion: { type: String },
   },

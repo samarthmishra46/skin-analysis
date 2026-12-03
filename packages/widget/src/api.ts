@@ -5,7 +5,7 @@
  *   forwards; no key in the browser). SSE is not relied on through the proxy: we poll.
  */
 
-import type { ScanProgressStage, SkinAnalysis } from "@repo/core";
+import type { RecommendationResult, ScanProgressStage, SkinAnalysis } from "@repo/core";
 
 export interface PublicScan {
   id: string;
@@ -117,8 +117,40 @@ export class Api {
     return this.request(`/scans/${id}`, { method: "DELETE" });
   }
 
-  getRecommendations(scanId: string): Promise<unknown> {
-    return this.request(`/scans/${scanId}/recommendations`, { method: "POST" });
+  /**
+   * Ranked routine. The server answers 202 `{status:"pending"}` while it ranks (live models take
+   * 20–40 s); keep asking until it's ready. Transient failures (network, 5xx, a proxy cutting a
+   * slow request) are retried too: the server keeps ranking and caches the result.
+   */
+  async getRecommendations(
+    scanId: string,
+    opts: { deadlineMs?: number; signal?: AbortSignal } = {},
+  ): Promise<{ recommendations: RecommendationResult }> {
+    const deadline = Date.now() + (opts.deadlineMs ?? 120_000);
+    let wait = 1_500;
+    let lastErr: unknown = null;
+    while (Date.now() < deadline) {
+      if (opts.signal?.aborted) throw new ApiError(0, "aborted", "Cancelled.");
+      try {
+        const r = await this.request<{
+          recommendations?: RecommendationResult;
+          status?: string;
+          retryAfterMs?: number;
+        }>(`/scans/${scanId}/recommendations`, { method: "POST" });
+        if (r.recommendations) return { recommendations: r.recommendations };
+        wait = Math.min(Math.max(r.retryAfterMs ?? 2_000, 1_000), 5_000);
+      } catch (e) {
+        const transient =
+          e instanceof ApiError && (e.status === 0 || e.status >= 500 || e.status === 429);
+        if (!transient) throw e;
+        lastErr = e;
+        wait = Math.min(wait * 1.5, 6_000);
+      }
+      await new Promise((res) => setTimeout(res, wait));
+    }
+    throw lastErr instanceof ApiError
+      ? lastErr
+      : new ApiError(504, "timeout", "Your routine is taking longer than usual. Please try again.");
   }
 
   trackEvent(

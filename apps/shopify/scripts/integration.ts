@@ -214,15 +214,21 @@ try {
   });
   if (other.status !== 404) fail("proxy leaked another shopper's scan");
   ok("storefront scope still enforces per-shopper access");
-  const recs = await fetch(proxyUrl(`api/v1/scans/${scanId}/recommendations`), {
-    method: "POST",
-    headers: { "x-anon-id": anonId },
-  }).then(
-    (r) =>
-      r.json() as Promise<{
-        recommendations: { products: { cartId: string; productId: string; priceMinor: number }[] };
-      }>,
-  );
+  type Recs = {
+    status?: string;
+    recommendations?: { products: { cartId: string; productId: string; priceMinor: number }[] };
+  };
+  const askRecs = () =>
+    fetch(proxyUrl(`api/v1/scans/${scanId}/recommendations`), {
+      method: "POST",
+      headers: { "x-anon-id": anonId },
+    }).then((r) => r.json() as Promise<Recs>);
+  // 202 {status:"pending"} passes through the proxy while ranking; poll until ready.
+  let recs = await askRecs();
+  for (let i = 0; recs.status === "pending" && i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    recs = await askRecs();
+  }
   const products = recs.recommendations?.products ?? [];
   if (products.length < 5 || !products.every((p) => /^\d+$/.test(p.cartId)))
     fail(`recommendations via proxy: ${JSON.stringify(recs).slice(0, 300)}`);

@@ -151,10 +151,24 @@ try {
 
   const treat = page.locator("skin-scan").getByRole("button", { name: "Treat these issues" });
   if (await treat.count()) {
+    const t0 = Date.now();
     await treat.click();
-    await page.waitForTimeout(3000);
+    // Products (live ranking can take ~30 s; it was prefetched when results appeared).
+    const product = widget.locator("article.product").first();
+    const failed = widget.locator(".error");
+    await Promise.race([
+      product.waitFor({ timeout: 120_000 }),
+      failed.waitFor({ timeout: 120_000 }).then(async () => {
+        await shot(page, "6-routine");
+        throw new Error(`routine failed: ${await failed.textContent()}`);
+      }),
+    ]);
+    const count = await widget.locator("article.product").count();
+    await page.waitForTimeout(400);
     await shot(page, "6-routine");
-    step("treat button opens the routine view");
+    step(
+      `routine shows ${count} products (${((Date.now() - t0) / 1000).toFixed(1)}s after tapping)`,
+    );
   }
   const relevant = errors.filter((e) => !/favicon|DevTools|webgl|GPU|wasm streaming/i.test(e));
   if (relevant.length) console.log("page errors:\n  " + relevant.join("\n  "));

@@ -68,6 +68,9 @@ export class SkinScanElement extends HTMLElement {
   private photo: CapturedPhoto | null = null;
   private scan: PublicScan | null = null;
   private recommendations: RecommendationResult | null = null;
+  /** In-flight routine request (shared by the prefetch, the routine view and the PDF). */
+  private recsPromise: Promise<RecommendationResult> | null = null;
+  private recsError: string | null = null;
   private camera: CameraCapture | null = null;
   private animation: ScanAnimation | null = null;
   private abort: AbortController | null = null;
@@ -309,6 +312,17 @@ export class SkinScanElement extends HTMLElement {
           onDelete: () => void this.deleteScan(),
         });
       case "routine":
+        if (this.recsError)
+          return h(
+            "div",
+            { class: "body" },
+            h("div", { class: "error", role: "alert" }, this.recsError),
+            h(
+              "button",
+              { class: "btn block", onclick: () => void this.showRoutine() },
+              COPY.tryAgain,
+            ),
+          );
         return this.recommendations
           ? renderRoutine({
               result: this.recommendations,
@@ -319,6 +333,8 @@ export class SkinScanElement extends HTMLElement {
               "div",
               { class: "body" },
               h("div", { class: "spinner", role: "progressbar", "aria-label": "Loading" }),
+              h("p", { class: "status", role: "status" }, COPY.buildingRoutine),
+              h("p", { class: "muted", style: "text-align:center" }, COPY.buildingRoutineHint),
             );
       case "error":
       default:
@@ -548,6 +564,8 @@ export class SkinScanElement extends HTMLElement {
     this.photo = photo;
     this.scan = null;
     this.recommendations = null;
+    this.recsPromise = null;
+    this.recsError = null;
     const landmarker = await loadLandmarker(this.mediaPipeSources());
     this.animation = new ScanAnimation(
       photo,
@@ -592,33 +610,45 @@ export class SkinScanElement extends HTMLElement {
       this.scan = scan;
       this.emit("skinscan:scan-complete", { scanId: scan.id, result: scan.result });
       this.go("results");
+      // Start ranking now so the routine is (nearly) ready when "Treat these issues" is tapped.
+      if ((scan.result as SkinAnalysis | null)?.concerns?.some((c) => !c.redFlag))
+        void this.loadRecommendations().catch(() => {});
     } catch (e) {
       if (e instanceof ApiError && e.code === "aborted") return;
       this.fail(e instanceof Error ? e.message : "Something went wrong.");
     }
   }
 
-  private async loadRecommendations(): Promise<RecommendationResult> {
-    if (this.recommendations) return this.recommendations;
+  private loadRecommendations(): Promise<RecommendationResult> {
+    if (this.recommendations) return Promise.resolve(this.recommendations);
+    if (this.recsPromise) return this.recsPromise;
     const scanId = this.scan!.id;
-    const { recommendations } = (await this.api.getRecommendations(scanId)) as {
-      recommendations: RecommendationResult;
-    };
-    this.recommendations = recommendations;
-    this.emit("skinscan:recommendations", { scanId, result: recommendations });
-    return recommendations;
+    const p = this.api
+      .getRecommendations(scanId)
+      .then(({ recommendations }) => {
+        if (this.scan?.id !== scanId) return recommendations; // a newer scan replaced it
+        this.recommendations = recommendations;
+        this.emit("skinscan:recommendations", { scanId, result: recommendations });
+        return recommendations;
+      })
+      .finally(() => {
+        if (this.recsPromise === p) this.recsPromise = null;
+      });
+    this.recsPromise = p;
+    return p;
   }
 
   private async showRoutine() {
     if (!this.scan) return;
+    this.recsError = null;
     this.go("routine");
     if (this.recommendations) return;
     try {
       await this.loadRecommendations();
-      if (this.view === "routine") this.render();
     } catch (e) {
-      this.fail(e instanceof Error ? e.message : "Couldn't load recommendations.");
+      this.recsError = e instanceof Error ? e.message : COPY.routineFailed;
     }
+    if (this.view === "routine") this.render();
   }
 
   /** Build the PDF report in the browser (includes the routine when it can be loaded). */

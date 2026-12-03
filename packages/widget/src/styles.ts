@@ -77,6 +77,9 @@ ul.bullets { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 
 .chip { font-size: 12px; padding: 4px 9px; border-radius: 99px; background: var(--ss-soft); color: var(--ss-ink); }
 .tier { display: grid; gap: 10px; }
 .product { display: grid; grid-template-columns: 76px 1fr; gap: 12px; padding: 12px; border: 1px solid var(--ss-line); border-radius: 14px; }
+.product .rank { grid-column: 1 / -1; justify-self: start; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--ss-soft); color: var(--ss-ink); }
+.product .rank.best { background: var(--ss-accent); color: var(--ss-accent-ink); }
+.picked-for { font-size: 14px; color: var(--ss-muted); line-height: 1.5; }
 .product img { width: 76px; height: 76px; object-fit: cover; border-radius: 10px; background: var(--ss-soft); }
 .product .meta { display: grid; gap: 6px; min-width: 0; }
 .product .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

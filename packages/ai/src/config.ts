@@ -30,6 +30,11 @@ export interface AiConfig {
   enrichModel: string;
   analysisEffort: Effort;
   enrichEffort: Effort;
+  /** Product ranking ("Treat these issues"): model, effort and a hard time budget. */
+  rankModel: string;
+  rankEffort: Effort;
+  /** After this the deterministic ranker answers instead (keeps the shopper from waiting). */
+  rankTimeoutMs: number;
   /** Findings below this confidence are dropped. */
   minConfidence: number;
   /** True when there is no usable key (or AI_MOCK=1): the pipeline returns mock results. */
@@ -46,15 +51,22 @@ export function getAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
   const provider = providerFromEnv(env.LLM_PROVIDER);
   const xai = provider === "xai";
   const apiKey = xai ? env.XAI_API_KEY : env.ANTHROPIC_API_KEY;
+  const model = xai ? env.XAI_MODEL || "grok-4.7" : env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+  const enrichModel = xai
+    ? env.XAI_ENRICH_MODEL || "grok-4.3"
+    : env.ANTHROPIC_ENRICH_MODEL || "claude-haiku-5-5";
   return {
     provider,
     apiKey,
-    model: xai ? env.XAI_MODEL || "grok-4.7" : env.ANTHROPIC_MODEL || "claude-sonnet-5-5",
-    enrichModel: xai
-      ? env.XAI_ENRICH_MODEL || "grok-4.3"
-      : env.ANTHROPIC_ENRICH_MODEL || "claude-haiku-5-5",
+    model,
+    enrichModel,
     analysisEffort: effortFromEnv(env.ANALYSIS_EFFORT, "medium"),
     enrichEffort: effortFromEnv(env.ENRICH_EFFORT, "low"),
+    // Ranking picks from ≤30 prefiltered products and is validated deterministically, so the
+    // cheaper model does it: same picks as the main model on a live test, ~1/3 cost, ~2× faster.
+    rankModel: (xai ? env.XAI_RANK_MODEL : env.ANTHROPIC_RANK_MODEL) || enrichModel,
+    rankEffort: effortFromEnv(env.RANK_EFFORT, "low"),
+    rankTimeoutMs: Number(env.RANK_TIMEOUT_MS) > 0 ? Number(env.RANK_TIMEOUT_MS) : 40_000,
     minConfidence: Number(env.ANALYSIS_MIN_CONFIDENCE ?? 0.5),
     mock: env.AI_MOCK === "1" || isPlaceholderKey(apiKey),
   };

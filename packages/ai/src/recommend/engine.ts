@@ -502,11 +502,14 @@ export async function recommendProducts(input: RecommendInput): Promise<Recommen
         sunscreenRequired: needsSunscreen(input.analysis),
       };
       const userText = `Shopper:\n${JSON.stringify(shopper)}\n\nCandidate products:\n${JSON.stringify(candidates.map(compactCandidate))}`;
-      const effort = config.analysisEffort === "low" ? "low" : "medium";
+      const effort = config.rankEffort;
+      // Hard budget: a shopper is waiting on this. On timeout the deterministic ranker answers.
+      const budget = AbortSignal.timeout(config.rankTimeoutMs);
       if (config.provider === "xai") {
         const out = await xaiStructured({
           config,
-          model: config.model,
+          model: config.rankModel,
+          signal: budget,
           system,
           content: [{ type: "input_text", text: userText }],
           schema: RankingSchema,
@@ -527,23 +530,26 @@ export async function recommendProducts(input: RecommendInput): Promise<Recommen
         notes = ranked.notes.slice(0, 3);
       } else {
         const client = input.client ?? getAnthropicClient(config);
-        const msg = await client.beta.messages.parse({
-          model: config.model,
-          max_tokens: 8000,
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-          messages: [
-            {
-              role: "user",
-              content: userText,
+        const msg = await client.beta.messages.parse(
+          {
+            model: config.rankModel,
+            max_tokens: 8000,
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+            system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+            messages: [
+              {
+                role: "user",
+                content: userText,
+              },
+            ],
+            output_config: {
+              effort,
+              format: betaZodOutputFormat(RankingSchema),
             },
-          ],
-          output_config: {
-            effort,
-            format: betaZodOutputFormat(RankingSchema),
           },
-        });
+          { signal: budget, maxRetries: 0 },
+        );
         usage.inputTokens += msg.usage.input_tokens;
         usage.outputTokens += msg.usage.output_tokens;
         usage.cacheCreationTokens += msg.usage.cache_creation_input_tokens ?? 0;

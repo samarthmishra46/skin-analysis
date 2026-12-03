@@ -72,6 +72,13 @@ export const COPY = {
   photoAltOverview: "Your photo with all highlighted areas",
   reportTitle: "Skin Analysis Report",
   reportRoutine: "Your routine",
+  bestMatch: "Best match",
+  pickedFor: "Picked from our catalogue for your",
+  priorityHint: "Numbered in the order we'd buy them; start with #1.",
+  buildingRoutine: "Picking the best products for your skin…",
+  buildingRoutineHint:
+    "We're matching your results against the whole catalogue. This can take up to half a minute.",
+  routineFailed: "We couldn't build your routine right now. Please try again.",
 } as const;
 
 export const HINTS: Record<QualityHintId, string> = {
