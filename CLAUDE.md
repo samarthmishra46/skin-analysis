@@ -284,7 +284,8 @@ pnpm --filter @repo/core test # one package
   `/api/internal/shopify/plan`; `/cron/usage` bills overage with `appUsageRecordCreate`
   (idempotency key per shop+period+count). `SHOPIFY_BILLING_TEST` defaults to test charges.
 - Analytics (`lib/analytics.ts`): MongoDB aggregations over Scan + ConversionEvent (scans/day,
-  completion, concern frequency, add-to-cart rate, attributed revenue, latency, AI cost).
+  completion, concern frequency, add-to-cart rate, attributed revenue, latency). AI cost is
+  deliberately not shown to brands (still stored per scan as `costUsd` for internal use).
 - `connectDb` caches its promise on the mongoose module object and reconnects if dropped (fixes
   "buffering timed out" when Next dev ended up with a disconnected instance).
 - If the dev server starts reloading every page in a loop, restart `pnpm dev` (stale Turbopack

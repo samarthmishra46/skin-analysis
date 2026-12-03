@@ -15,7 +15,6 @@ export interface BrandAnalytics {
     orders: number;
     revenueMinor: number;
     avgLatencyMs: number | null;
-    aiCostUsd: number;
     scansThisMonth: number;
   };
   concerns: { id: ConcernId; name: string; count: number; share: number }[];
@@ -37,7 +36,7 @@ export async function brandAnalytics(brandId: Types.ObjectId, days = 30): Promis
         },
       },
     ]),
-    Scan.aggregate<{ scans: number; completed: number; latency: number | null; cost: number }>([
+    Scan.aggregate<{ scans: number; completed: number; latency: number | null }>([
       { $match: match },
       {
         $group: {
@@ -45,7 +44,6 @@ export async function brandAnalytics(brandId: Types.ObjectId, days = 30): Promis
           scans: { $sum: 1 },
           completed: { $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] } },
           latency: { $avg: { $cond: [{ $gt: ["$latencyMs", 0] }, "$latencyMs", null] } },
-          cost: { $sum: { $ifNull: ["$costUsd", 0] } },
         },
       },
     ]),
@@ -86,7 +84,7 @@ export async function brandAnalytics(brandId: Types.ObjectId, days = 30): Promis
       completed: byDay.get(d)?.completed ?? 0,
     });
   }
-  const t = totals[0] ?? { scans: 0, completed: 0, latency: null, cost: 0 };
+  const t = totals[0] ?? { scans: 0, completed: 0, latency: null };
   const completedScans = t.completed;
   return {
     days: series,
@@ -99,7 +97,6 @@ export async function brandAnalytics(brandId: Types.ObjectId, days = 30): Promis
       orders: orders[0]?.orders ?? 0,
       revenueMinor: orders[0]?.revenue ?? 0,
       avgLatencyMs: t.latency ? Math.round(t.latency) : null,
-      aiCostUsd: Math.round(t.cost * 10000) / 10000,
       scansThisMonth: usage?.scans ?? 0,
     },
     concerns: concernAgg.map((c) => ({

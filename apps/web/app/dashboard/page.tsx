@@ -37,7 +37,7 @@ export default async function Overview() {
     {
       label: "Avg analysis time",
       value: a.totals.avgLatencyMs ? `${(a.totals.avgLatencyMs / 1000).toFixed(1)}s` : "—",
-      hint: `AI cost $${a.totals.aiCostUsd.toFixed(2)}`,
+      hint: "Per completed scan",
     },
   ];
   return (
