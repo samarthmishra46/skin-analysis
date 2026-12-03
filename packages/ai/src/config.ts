@@ -10,6 +10,11 @@ function effortFromEnv(value: string | undefined, fallback: Effort): Effort {
   return EFFORTS.includes(value as Effort) ? (value as Effort) : fallback;
 }
 
+function positive(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return n > 0 ? n : fallback;
+}
+
 /** Which LLM API serves analysis, enrichment and ranking (`LLM_PROVIDER`). */
 export type LlmProvider = "anthropic" | "xai";
 
@@ -29,6 +34,11 @@ export interface AiConfig {
   /** Cheaper model for catalog enrichment. */
   enrichModel: string;
   analysisEffort: Effort;
+  /**
+   * Hard budget for one analysis, retries included (ANALYSIS_TIMEOUT_MS, default 90 s). Keeps a
+   * scan inside the scan route's 120 s maxDuration and the 110 s SSE window.
+   */
+  analysisTimeoutMs: number;
   enrichEffort: Effort;
   /** Product ranking ("Treat these issues"): model, effort and a hard time budget. */
   rankModel: string;
@@ -60,13 +70,16 @@ export function getAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
     apiKey,
     model,
     enrichModel,
-    analysisEffort: effortFromEnv(env.ANALYSIS_EFFORT, "medium"),
+    // "low": same core findings as "medium" in a live benchmark (Dec 2026, grok-4.7, results
+    // within the run-to-run spread) at ~30 s instead of ~75 s. Raise it for evals if wanted.
+    analysisEffort: effortFromEnv(env.ANALYSIS_EFFORT, "low"),
+    analysisTimeoutMs: positive(env.ANALYSIS_TIMEOUT_MS, 90_000),
     enrichEffort: effortFromEnv(env.ENRICH_EFFORT, "low"),
     // Ranking picks from ≤30 prefiltered products and is validated deterministically, so the
     // cheaper model does it: same picks as the main model on a live test, ~1/3 cost, ~2× faster.
     rankModel: (xai ? env.XAI_RANK_MODEL : env.ANTHROPIC_RANK_MODEL) || enrichModel,
     rankEffort: effortFromEnv(env.RANK_EFFORT, "low"),
-    rankTimeoutMs: Number(env.RANK_TIMEOUT_MS) > 0 ? Number(env.RANK_TIMEOUT_MS) : 40_000,
+    rankTimeoutMs: positive(env.RANK_TIMEOUT_MS, 40_000),
     minConfidence: Number(env.ANALYSIS_MIN_CONFIDENCE ?? 0.5),
     mock: env.AI_MOCK === "1" || isPlaceholderKey(apiKey),
   };

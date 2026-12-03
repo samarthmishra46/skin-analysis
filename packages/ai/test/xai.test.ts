@@ -210,6 +210,87 @@ describe("analyzeSkin with xAI", () => {
     expect((err as AnalysisError).code).toBe("auth");
   });
 
+  it("streams: progress follows the JSON, final event carries usage and cost", async () => {
+    const final = ok(sampleAnalysis()).body;
+    const text = JSON.stringify(sampleAnalysis());
+    const events = [
+      { type: "response.created", response: { status: "in_progress" } },
+      { type: "response.reasoning_summary_text.delta", delta: "Looking" },
+      // Output text in small deltas, as the live API sends it.
+      ...(text.match(/[\s\S]{1,40}/g) ?? []).map((delta) => ({
+        type: "response.output_text.delta",
+        delta,
+      })),
+      { type: "response.completed", response: final },
+    ];
+    const sse = events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+    const calls: Json[] = [];
+    const impl = (async (_url: string, init: RequestInit) => {
+      calls.push(JSON.parse(init.body as string));
+      // Chunk boundaries fall inside events: the parser must buffer.
+      const chunks = sse.match(/[\s\S]{1,97}/g)!;
+      const stream = new ReadableStream({
+        start(c) {
+          for (const ch of chunks) c.enqueue(new TextEncoder().encode(ch));
+          c.close();
+        },
+      });
+      return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+    }) as unknown as typeof fetch;
+    const stages: string[] = [];
+    const out = await analyzeSkin({
+      image: await testJpeg(),
+      config: xaiConfig(),
+      fetchImpl: impl,
+      onProgress: (s) => void stages.push(s),
+    });
+    expect(calls[0].stream).toBe(true);
+    expect(out.costUsd).toBeCloseTo(0.012345, 6);
+    expect(out.usage.outputTokens).toBe(1500);
+    expect(stages).toEqual(expect.arrayContaining(["mapping_zones", "analysing_texture", "done"]));
+    expect(stages.length).toBeGreaterThan(3); // intermediate stages came from the stream
+  });
+
+  it("maps a stream error event to an API error", async () => {
+    const impl = (async () =>
+      new Response(
+        `event: error\ndata: ${JSON.stringify({ type: "error", error: { message: "boom" } })}\n\n`,
+        { headers: { "content-type": "text/event-stream" } },
+      )) as unknown as typeof fetch;
+    const err = await analyzeSkin({
+      image: await testJpeg(),
+      config: xaiConfig(),
+      fetchImpl: impl,
+    }).catch((e: unknown) => e);
+    expect((err as AnalysisError).code).toBe("api_error");
+  });
+
+  it("stops at the analysis budget with a timeout error", async () => {
+    const hang = ((_url: string, init: RequestInit) =>
+      new Promise((_res, rej) =>
+        init.signal!.addEventListener("abort", () => rej(init.signal!.reason)),
+      )) as unknown as typeof fetch;
+    const started = Date.now();
+    const err = await analyzeSkin({
+      image: await testJpeg(),
+      config: xaiConfig({ analysisTimeoutMs: 150 }),
+      fetchImpl: hang,
+    }).catch((e: unknown) => e);
+    expect((err as AnalysisError).code).toBe("timeout");
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("doesn't retry invalid output when too little budget is left", async () => {
+    const { impl, calls } = fakeFetch([ok('{"nope":1}'), ok(sampleAnalysis())]);
+    const err = await analyzeSkin({
+      image: await testJpeg(),
+      config: xaiConfig({ analysisTimeoutMs: 20_000 }),
+      fetchImpl: impl,
+    }).catch((e: unknown) => e);
+    expect(calls).toHaveLength(1);
+    expect((err as AnalysisError).code).toBe("invalid_output");
+  });
+
   it("treats truncated output as invalid", async () => {
     const truncated = ok('{"imageQuality":', {
       status: "incomplete",

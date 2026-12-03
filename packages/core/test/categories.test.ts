@@ -64,7 +64,7 @@ describe("grades", () => {
 });
 
 describe("buildCategoryViews", () => {
-  it("always returns the 8 core tabs in order", () => {
+  it("always returns the core tabs in order", () => {
     expect(buildCategoryViews(base).map((v) => v.id)).toEqual([...CORE_CATEGORY_IDS]);
   });
 
@@ -82,9 +82,30 @@ describe("buildCategoryViews", () => {
       ...base,
       concerns: [finding({ concernId: "blackheads", severity: "mild", score: 20 })],
     });
-    const pores = views.find((v) => v.id === "pores")!;
-    expect(pores.findings).toHaveLength(1);
-    expect(pores.grade).toBe("B");
+    const blackheads = views.find((v) => v.id === "blackheads")!;
+    expect(blackheads.findings).toHaveLength(1);
+    expect(blackheads.grade).toBe("B");
+    expect(views.find((v) => v.id === "pores")!.findings).toHaveLength(0);
+  });
+
+  it("gives eye bags, fine lines, skin tone and scars their own tabs", () => {
+    const views = buildCategoryViews({
+      ...base,
+      concerns: [
+        finding({ concernId: "under_eye_puffiness", zones: ["left_under_eye"], shape: "area" }),
+        finding({ concernId: "fine_lines", zones: ["left_under_eye"], shape: "area" }),
+        finding({ concernId: "uneven_skin_tone", zones: ["left_cheek"], shape: "area" }),
+        finding({ concernId: "atrophic_acne_scars", zones: ["left_cheek"] }),
+      ],
+    });
+    const tab = (id: string) => views.find((v) => v.id === id)!;
+    expect(tab("eye_bags").findings.map((f) => f.concernId)).toEqual(["under_eye_puffiness"]);
+    expect(tab("fine_lines").findings.map((f) => f.concernId)).toEqual(["fine_lines"]);
+    expect(tab("skin_tone").findings.map((f) => f.concernId)).toEqual(["uneven_skin_tone"]);
+    expect(tab("scars").findings.map((f) => f.concernId)).toEqual(["atrophic_acne_scars"]);
+    expect(tab("dark_circles").findings).toHaveLength(0);
+    expect(tab("wrinkles").findings).toHaveLength(0);
+    expect(gradeWord("skin_tone", "A")).toBe("Even");
   });
 
   it("prefers the analysis tips, falls back to built-in ones, and handles old scans", () => {

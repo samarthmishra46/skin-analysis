@@ -20,6 +20,8 @@ this file (status, decisions, commands), and **stop for review**.
 | 6     | Knowledge base (Atlas Vector Search)                        | ✅ done (clinical content + eval pending) |
 | 7     | Hardening & launch                                          | ✅ done (see docs/LAUNCH_CHECKLIST.md)    |
 | R     | Results carousel, per-category overlays, PDF report         | ✅ done (3 live xAI scans run)            |
+| S     | Scan speed: low effort, time budget, streamed progress      | ✅ done (~30–40 s, was 55–105 s)          |
+| T     | 5 more face features (tabs), brand renamed Damyni           | ✅ done                                   |
 
 ## Layout
 
@@ -49,6 +51,8 @@ pnpm --filter @repo/web e2e   # headless Chrome walkthrough of /s/demo (screensh
 pnpm --filter @repo/web e2e:dashboard   # dashboard walkthrough with the seeded demo login
 pnpm --filter @repo/widget build   # rebuild widget.js (pnpm dev runs it in watch mode)
 pnpm --filter @repo/ai eval -- --self-test   # eval harness check; drop --self-test for the real dataset
+pnpm --filter @repo/ai eval:speed -- --image a.jpg --setup grok-4.7:medium --setup grok-4.7:low
+                              # live latency/cost/agreement benchmark (a.meta.json = widget upload meta)
 pnpm check                    # typecheck + lint + test (all packages, via turbo)
 pnpm build
 pnpm format                   # prettier
@@ -165,10 +169,18 @@ pnpm --filter @repo/core test # one package
   grade chip + word; horizontally scrolling graded tabs synced with the carousel; "Our
   Recommendation" panel (per tab); "Treat these issues" is a normal button (a pinned bar covered
   the score).
-- Categories (`@repo/core` `categories.ts`): a category = a skin parameter. 8 core tabs always
-  (Acne, Wrinkles, Pigmentation, Pores, Dark Circles, Oiliness, Redness, Texture); Hydration /
-  Radiance / Firmness only when they have findings. Findings belong to their concern's
-  `parameter`; `parameter: null` (spot worth checking) → Overview ring + derm card only.
+- Categories (`@repo/core` `categories.ts`): a category = a skin parameter. 13 core tabs always
+  (Acne, Blackheads, Wrinkles, Fine Lines, Pigmentation, Skin Tone, Pores, Acne Scars, Dark
+  Circles, Eye Bags, Oiliness, Redness, Texture); Hydration / Radiance / Firmness only when they
+  have findings. Findings belong to their concern's `parameter`; `parameter: null` (spot worth
+  checking) → Overview ring + derm card only.
+- Dec 3 2026: 5 parameters added (`blackheads`, `eye_bags`, `fine_lines`, `skin_tone`, `scars`)
+  by giving existing concerns their own tab: blackheads (was pores), under_eye_puffiness (was
+  dark_circles), fine_lines + crepey_texture (were wrinkles/texture), uneven_skin_tone (was
+  pigmentation), atrophic_acne_scars + scars (were texture). Prompt `analysis-2026-12-03.2`
+  derives the categoryNotes list from `CORE_CATEGORY_IDS` and tells related parameters apart.
+  Old scans have no scores for the new ids → score 100, grade from findings only. Live check:
+  all 16 parameters + 13 notes returned; ~41 s / $0.035 (more output than with 8 tabs).
 - Grade = worse of the parameter score band (A ≥75, B ≥50, C ≥25, D) and the worst finding
   (mild B, moderate C, severe D), so a slide with drawings is never "A". Words: A = None
   (Texture "Smooth"), B Mild, C Moderate, D Severe. Tone words from Fitzpatrick (I Fair … III
@@ -371,11 +383,38 @@ The plan predates some API changes. **Where they conflict, do this:**
   73/77/79, same lines + mild dark circles, no point findings), so the boxes/pins/scatter
   styles have only been exercised with mock data; check them on a sharp, close selfie.
 
+## Scan speed (phase S)
+
+- Almost all scan time is the model: image prep (sharp) ≈ 0.2 s, upload + DB ≈ 1 s. Model time is
+  ≈ output tokens / 85 per s, and output is mostly reasoning, so **effort** is the lever.
+- Benchmark (Dec 3 2026, 3 widget uploads of the same face, `eval:speed`):
+  grok-4.7 medium 74 s / $0.048 · **grok-4.7 low 30 s (max 43 s) / $0.018–0.028** ·
+  grok-4.3 medium 41 s · grok-4.3 low 20 s / $0.010 · grok-4.3 low without overlay 17 s.
+  grok-4.7 low kept the core findings (forehead + frown lines, dark circles) on every run and
+  stayed within medium's own run-to-run spread (medium scored the same face 73 and 80 in two
+  batches). grok-4.3 added concerns (pores, dullness) and scored 6–17 lower; dropping the zone
+  overlay made results worse. → `ANALYSIS_EFFORT` default is now **low**.
+- `ANALYSIS_TIMEOUT_MS` (default 90 s) bounds the whole analysis, retries included; the
+  invalid-output retry only starts with ≥ 35 s left; budget expiry → `AnalysisError("timeout")`
+  ("taking longer than usual"). Order of limits: 90 s budget < 110 s SSE < 120 s maxDuration.
+- xAI analysis is **streamed** (`stream: true`, OpenAI-style SSE verified live; the final
+  `response.completed` event carries the same body incl. usage/`cost_in_usd_ticks`), so stages
+  move live (texture ≈ 0.4 s, lines ≈ 22 s, profile ≈ 25 s, done ≈ 31–37 s). The last ~8 s is the
+  routine/tips JSON; trimming output is the next lever if more speed is needed.
+- Widget: the progress bar eases forward on a time curve between real stages
+  (`widget/src/progress.ts`, never 100% before the result), and MediaPipe starts loading on the
+  consent screen instead of the capture step.
+- Live end-to-end through `pnpm dev` (uncached photo, headless Chrome): photo → results 49 s =
+  ~4 s client (face detection on a software GPU in headless; a phone's camera path is already
+  warm) + 41 s analysis + ~3 s render. Repeat photos within 24 h return from cache in ~7 s.
+
 ## Local environment gotchas
 
 - Local MongoDB runs as a systemd service on `127.0.0.1:27017`. This project uses the
   `skin_analysis` database; the same server holds other projects' databases, so never drop
   or modify anything outside it.
+- The long-running `pnpm dev` (started Dec 2) still uses the **local** DB; scans it makes are in
+  local `skin_analysis`, not Atlas. Restart it after schema changes (Recommendation `pendingUntil`).
 - `.env` `MONGODB_URI` currently points at an **Atlas** cluster (the seeded demo brand lives in
   the local DB). For local test servers pass
   `MONGODB_URI=mongodb://127.0.0.1:27017/skin_analysis`. With `LLM_PROVIDER=xai` and a real key the

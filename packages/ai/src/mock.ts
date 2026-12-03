@@ -67,6 +67,16 @@ const OPTIONAL: MockSpec[] = [
   { id: "redness", zones: ["left_cheek", "right_cheek"], points: 0, score: [15, 30] },
   { id: "rough_texture", zones: ["left_cheek", "right_cheek"], points: 0, score: [15, 30] },
   { id: "dehydration", zones: ["left_cheek", "right_cheek"], points: 0, score: [15, 30] },
+  { id: "blackheads", zones: ["nose_tip", "chin"], points: 8, score: [20, 40] },
+  {
+    id: "under_eye_puffiness",
+    zones: ["left_under_eye", "right_under_eye"],
+    points: 0,
+    score: [15, 30],
+  },
+  { id: "fine_lines", zones: ["left_under_eye", "right_under_eye"], points: 0, score: [15, 30] },
+  { id: "uneven_skin_tone", zones: ["left_cheek", "right_cheek"], points: 0, score: [15, 30] },
+  { id: "atrophic_acne_scars", zones: ["left_cheek", "right_cheek"], points: 4, score: [15, 30] },
 ];
 
 function round3(p: Point): Point {

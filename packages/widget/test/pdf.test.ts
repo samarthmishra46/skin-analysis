@@ -84,7 +84,7 @@ describe("report layout", () => {
     disclaimer: "x",
   };
 
-  it("lays out page 1, two category pages and the routine page", () => {
+  it("lays out page 1, the category pages and the routine page", () => {
     const landmarks = canonicalLandmarksFor(900, 1200);
     const { slides, views } = buildSlides(analysis, {
       landmarks,
@@ -136,7 +136,7 @@ describe("report layout", () => {
       handles,
     );
     const pdf = decode(doc.toBytes());
-    expect(pdf).toContain("/Count 4"); // page 1 + 8 categories (2 pages) + routine
+    expect(pdf).toContain("/Count 6"); // page 1 + 13 categories (4 per page → 4 pages) + routine
     expect(pdf).toContain("(Skin Analysis Report) Tj");
     expect(pdf).toContain("(Skin tone: Wheatish) Tj");
     expect(pdf).toContain("(Grade C) Tj");
@@ -188,6 +188,6 @@ describe("report layout", () => {
         hidden.addJpeg({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), width: 9, height: 12 }),
       ),
     );
-    expect(decode(hidden.toBytes())).toContain("/Count 3"); // no routine page
+    expect(decode(hidden.toBytes())).toContain("/Count 5"); // no routine page
   });
 });

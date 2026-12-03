@@ -161,7 +161,9 @@ export async function runScan({
         ? err.message
         : err instanceof AnalysisError && err.code === "refused"
           ? "We couldn't analyse this photo. Please try a different one."
-          : "The analysis failed. Please try again.";
+          : err instanceof AnalysisError && err.code === "timeout"
+            ? "The analysis is taking longer than usual. Please try again."
+            : "The analysis failed. Please try again.";
     const status: ScanStatus = err instanceof ImageRejectedError ? "REJECTED" : "FAILED";
     console.error(
       `[scan ${scanId}] ${status}: ${err instanceof Error ? err.message : String(err)}`,

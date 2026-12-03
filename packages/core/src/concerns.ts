@@ -117,7 +117,7 @@ export const CONCERNS: Record<ConcernId, Concern> = {
     category: "acne_pores",
     typicalZones: ["nose_tip", "nose_bridge", "chin", "forehead"],
     defaultShape: "point",
-    parameter: "pores",
+    parameter: "blackheads",
     helpfulIngredients: ["salicylic_acid", "niacinamide", "adapalene", "zinc"],
   },
   whiteheads: {
@@ -221,7 +221,7 @@ export const CONCERNS: Record<ConcernId, Concern> = {
     category: "post_acne",
     typicalZones: [...CHEEKS, "left_temple", "right_temple"],
     defaultShape: "area",
-    parameter: "texture",
+    parameter: "scars",
     helpfulIngredients: ["retinol", "aha", "peptides"],
     subtypes: [
       { id: "ice_pick", name: "Ice-pick" },
@@ -286,7 +286,7 @@ export const CONCERNS: Record<ConcernId, Concern> = {
     category: "pigmentation",
     typicalZones: ["full_face"],
     defaultShape: "area",
-    parameter: "pigmentation",
+    parameter: "skin_tone",
     helpfulIngredients: [
       "niacinamide",
       "vitamin_c",
@@ -363,7 +363,7 @@ export const CONCERNS: Record<ConcernId, Concern> = {
     category: "eye_area",
     typicalZones: UNDER_EYES,
     defaultShape: "area",
-    parameter: "dark_circles",
+    parameter: "eye_bags",
     helpfulIngredients: ["caffeine", "peptides", "green_tea"],
   },
   crows_feet: {
@@ -383,7 +383,7 @@ export const CONCERNS: Record<ConcernId, Concern> = {
     category: "ageing",
     typicalZones: [...UNDER_EYES, "forehead", ...CHEEKS],
     defaultShape: "area",
-    parameter: "wrinkles",
+    parameter: "fine_lines",
     helpfulIngredients: ["retinol", "peptides", "hyaluronic_acid", "bakuchiol"],
   },
   forehead_lines: {
@@ -433,7 +433,7 @@ export const CONCERNS: Record<ConcernId, Concern> = {
     category: "ageing",
     typicalZones: [...UNDER_EYES, ...CHEEKS],
     defaultShape: "area",
-    parameter: "texture",
+    parameter: "fine_lines",
     helpfulIngredients: ["retinol", "peptides", "ceramides", "hyaluronic_acid"],
   },
   rough_texture: {
@@ -524,7 +524,7 @@ export const CONCERNS: Record<ConcernId, Concern> = {
     category: "other",
     typicalZones: ["full_face"],
     defaultShape: "point",
-    parameter: "texture",
+    parameter: "scars",
     helpfulIngredients: ["centella", "broad_spectrum_spf"],
   },
   lesion_to_check: {

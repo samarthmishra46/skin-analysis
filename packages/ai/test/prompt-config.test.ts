@@ -24,7 +24,14 @@ describe("config", () => {
   it("reads model and effort from env with safe defaults", () => {
     const c = getAiConfig({ ANALYSIS_EFFORT: "bogus" } as NodeJS.ProcessEnv);
     expect(c.model).toBe("claude-sonnet-5-5");
-    expect(c.analysisEffort).toBe("medium");
+    expect(c.analysisEffort).toBe("low");
+    expect(c.analysisTimeoutMs).toBe(90_000);
+    expect(
+      getAiConfig({ ANALYSIS_TIMEOUT_MS: "60000" } as NodeJS.ProcessEnv).analysisTimeoutMs,
+    ).toBe(60_000);
+    expect(getAiConfig({ ANALYSIS_TIMEOUT_MS: "-5" } as NodeJS.ProcessEnv).analysisTimeoutMs).toBe(
+      90_000,
+    );
     expect(
       getAiConfig({
         ANTHROPIC_MODEL: "claude-opus-5-5",

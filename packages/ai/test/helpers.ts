@@ -18,6 +18,7 @@ export function config(overrides: Partial<AiConfig> = {}): AiConfig {
     model: "claude-sonnet-5-5",
     enrichModel: "claude-haiku-5-5",
     analysisEffort: "medium",
+    analysisTimeoutMs: 90_000,
     enrichEffort: "low",
     rankModel: "claude-sonnet-5-5",
     rankEffort: "low",

@@ -16,6 +16,11 @@ export const PARAMETER_IDS = [
   "dark_circles",
   "radiance",
   "firmness",
+  "blackheads",
+  "eye_bags",
+  "fine_lines",
+  "skin_tone",
+  "scars",
 ] as const;
 
 export type ParameterId = (typeof PARAMETER_IDS)[number];
@@ -39,4 +44,17 @@ export const SKIN_PARAMETERS: Record<ParameterId, SkinParameter> = {
   dark_circles: { id: "dark_circles", label: "Eye area", highMeans: "Under-eyes look bright" },
   radiance: { id: "radiance", label: "Radiance", highMeans: "Skin looks bright and healthy" },
   firmness: { id: "firmness", label: "Firmness", highMeans: "Skin looks firm and lifted" },
+  blackheads: { id: "blackheads", label: "Blackheads", highMeans: "Few visible blackheads" },
+  eye_bags: { id: "eye_bags", label: "Eye bags", highMeans: "Under-eyes look smooth, not puffy" },
+  fine_lines: {
+    id: "fine_lines",
+    label: "Fine lines",
+    highMeans: "Few fine lines or crepey areas",
+  },
+  skin_tone: {
+    id: "skin_tone",
+    label: "Tone evenness",
+    highMeans: "Colour looks even across the face, without blotchy areas",
+  },
+  scars: { id: "scars", label: "Scars", highMeans: "Few visible acne scars or marks" },
 };

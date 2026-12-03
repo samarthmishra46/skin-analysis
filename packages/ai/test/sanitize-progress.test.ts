@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { forwardOnly, stageFromPartialJson } from "../src/progress";
-import { RED_FLAG_TIP } from "@repo/core";
+import { PARAMETER_IDS, RED_FLAG_TIP } from "@repo/core";
 import { DISCLAIMER, sanitizeAnalysis } from "../src/sanitize";
 import { sampleAnalysis } from "./helpers";
 
@@ -10,7 +10,7 @@ describe("sanitizeAnalysis", () => {
   it("drops low-confidence findings and fills every parameter", () => {
     const { analysis } = sanitizeAnalysis(sampleAnalysis(), opts);
     expect(analysis.concerns.map((c) => c.concernId)).toEqual(["blackheads"]);
-    expect(analysis.parameters).toHaveLength(11);
+    expect(analysis.parameters.map((p) => p.id)).toEqual([...PARAMETER_IDS]);
   });
 
   it("removes ingredients that are prescription-only in the market, keeps them elsewhere", () => {

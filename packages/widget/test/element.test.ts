@@ -1,4 +1,5 @@
 import { canonicalLandmarksFor } from "@repo/core/testing";
+import { CORE_CATEGORY_IDS } from "@repo/core/taxonomy";
 import type { SkinAnalysis } from "@repo/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { getAnonId } from "../src/api";
@@ -22,7 +23,7 @@ const analysis: SkinAnalysis = {
   parameters: [{ id: "pores", score: 55 }],
   concerns: [
     {
-      concernId: "blackheads",
+      concernId: "enlarged_pores",
       severity: "moderate",
       score: 50,
       confidence: 0.9,
@@ -30,7 +31,7 @@ const analysis: SkinAnalysis = {
       points: [{ x: 0.1, y: 0.1 }],
       shape: "point",
       subtype: null,
-      observation: "Signs of blackheads.",
+      observation: "Visible enlarged pores.",
       redFlag: false,
       redFlagReason: null,
     },
@@ -78,7 +79,7 @@ const analysis: SkinAnalysis = {
   ingredientPlan: [
     {
       ingredient: "salicylic_acid",
-      targetsConcerns: ["blackheads"],
+      targetsConcerns: ["enlarged_pores"],
       priority: 1,
       timeOfDay: "PM",
       cautions: null,
@@ -107,14 +108,7 @@ describe("results", () => {
     const { slides } = buildSlides(analysis, { landmarks, width: 900, height: 1200, seed: "s" });
     expect(slides.map((sl) => sl.key)).toEqual([
       "overview",
-      "acne",
-      "wrinkles",
-      "pigmentation",
-      "pores",
-      "dark_circles",
-      "oiliness",
-      "redness",
-      "texture",
+      ...CORE_CATEGORY_IDS,
       "radiance", // dullness was found → extra tab
     ]);
     // Overview combines the pores, dark circles and red-flag layers (full_face is list-only).
@@ -133,7 +127,7 @@ describe("results", () => {
     );
     expect(text).toContain("74/ 100 · oily · Tan · skin age ~28");
     expect(text).toContain("Demo result");
-    expect(el.querySelectorAll(".slide")).toHaveLength(10);
+    expect(el.querySelectorAll(".slide")).toHaveLength(CORE_CATEGORY_IDS.length + 2);
     const tabs = [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     expect(tabs.map((t) => t.textContent)).toContain("Pores C");
     expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
@@ -152,12 +146,12 @@ describe("results", () => {
     expect(pores.getAttribute("aria-selected")).toBe("true");
     expect(el.querySelector(".detail-title")!.textContent).toBe("Pores");
     expect(el.querySelector(".detail-sub")!.textContent).toBe("Grade CModerate");
-    expect(el.querySelector(".panel")!.textContent).toContain("Signs of blackheads.");
+    expect(el.querySelector(".panel")!.textContent).toContain("Visible enlarged pores.");
     expect(el.querySelector(".panel")!.textContent).toContain("salicylic acid cleanser 3 times");
     expect(el.querySelector<HTMLButtonElement>(".nav.prev")!.disabled).toBe(false);
     expect(el.querySelector(".scorebar")!.classList.contains("hidden")).toBe(true);
     el.querySelector<HTMLButtonElement>(".nav.next")!.click();
-    expect(el.querySelector(".detail-title")!.textContent).toBe("Dark Circles");
+    expect(el.querySelector(".detail-title")!.textContent).toBe("Acne Scars");
   });
 
   it("hides the PDF button when disabled and maps tone words with an override", () => {

@@ -31,6 +31,7 @@ import {
   ScannerUnavailableError,
   type Landmarker,
 } from "./mediapipe";
+import { progressWidth, SCAN_STAGES } from "./progress";
 import { buildReport, reportFilename, saveFile } from "./report";
 import { renderResults } from "./results";
 import { renderRoutine } from "./routine";
@@ -398,6 +399,9 @@ export class SkinScanElement extends HTMLElement {
   }
 
   private consentView(): HTMLElement {
+    // Start downloading the face scanner now: it loads while the shopper reads and ticks the
+    // boxes instead of after "Continue". Failures are retried by the capture step.
+    void loadLandmarker(this.mediaPipeSources()).catch(() => {});
     const age = h("input", { type: "checkbox", id: "ss-age" }) as HTMLInputElement;
     const agree = h("input", { type: "checkbox", id: "ss-agree" }) as HTMLInputElement;
     const retain = h("input", { type: "checkbox", id: "ss-retain" }) as HTMLInputElement;
@@ -574,17 +578,19 @@ export class SkinScanElement extends HTMLElement {
       this.accent,
     );
     this.statusEl.textContent = "Mapping facial zones…";
-    this.progressBar.style.width = "8%";
     this.go("scanning");
     this.animation.play();
     this.abort = new AbortController();
-    const stages = [
-      "mapping_zones",
-      "analysing_texture",
-      "checking_pigmentation",
-      "evaluating_lines",
-      "building_profile",
-    ];
+    // Real stages set a floor; between them the bar eases forward so it never looks stuck.
+    const startedAt = performance.now();
+    let stageIndex = -1;
+    let width = 0;
+    const paint = () => {
+      width = progressWidth(stageIndex, performance.now() - startedAt, width);
+      this.progressBar.style.width = `${width.toFixed(1)}%`;
+    };
+    paint();
+    const ticker = setInterval(paint, 250);
     try {
       const { scan: created, cached } = await this.api.createScan({
         image: photo.blob,
@@ -599,11 +605,12 @@ export class SkinScanElement extends HTMLElement {
             created.id,
             (stage, message) => {
               if (message) this.statusEl.textContent = message;
-              const i = stages.indexOf(stage);
-              if (i >= 0) this.progressBar.style.width = `${15 + i * 17}%`;
+              stageIndex = Math.max(stageIndex, (SCAN_STAGES as readonly string[]).indexOf(stage));
+              paint();
             },
             this.abort.signal,
           );
+      clearInterval(ticker);
       this.progressBar.style.width = "100%";
       await this.animation?.finish();
       this.animation?.stop();
@@ -616,6 +623,8 @@ export class SkinScanElement extends HTMLElement {
     } catch (e) {
       if (e instanceof ApiError && e.code === "aborted") return;
       this.fail(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      clearInterval(ticker);
     }
   }
 

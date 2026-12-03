@@ -59,7 +59,7 @@ export interface AnalyzeOutput {
 }
 
 export type AnalysisErrorCode =
-  "refused" | "invalid_output" | "auth" | "rate_limited" | "api_error";
+  "refused" | "invalid_output" | "auth" | "rate_limited" | "api_error" | "timeout";
 
 export class AnalysisError extends Error {
   constructor(
@@ -73,6 +73,40 @@ export class AnalysisError extends Error {
 }
 
 const MAX_ATTEMPTS = 2; // first try + one retry on invalid output
+/**
+ * A retry only starts if at least this much of the analysis budget is left (a low-effort run
+ * takes ~20–45 s). Otherwise the scan fails fast instead of making the shopper wait twice.
+ */
+const RETRY_MIN_REMAINING_MS = 35_000;
+
+interface Budget {
+  /** Aborts when the budget runs out or the caller aborts. */
+  signal: AbortSignal;
+  /** True once the budget (not the caller) ended the request. */
+  expired: () => boolean;
+  canRetry: () => boolean;
+}
+
+function analysisBudget(config: AiConfig, started: number, external?: AbortSignal): Budget {
+  const deadline = started + config.analysisTimeoutMs;
+  const timer = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+  return {
+    signal: external ? AbortSignal.any([external, timer]) : timer,
+    expired: () => timer.aborted,
+    canRetry: () => deadline - Date.now() >= RETRY_MIN_REMAINING_MS,
+  };
+}
+
+function timeoutError(cause: unknown) {
+  return new AnalysisError("timeout", "The analysis took too long.", { cause });
+}
+
+/** Retry once on unusable output, if there is time left for it. */
+function shouldRetry(err: unknown, attempt: number, budget: Budget): boolean {
+  if (attempt >= MAX_ATTEMPTS || !budget.canRetry()) return false;
+  if (err instanceof AnalysisError) return err.code === "invalid_output";
+  return err instanceof SyntaxError; // unparseable JSON
+}
 
 /** Cached per guidance provider so the system prompt bytes stay identical across scans. */
 const promptCache = new WeakMap<ConcernGuidanceProvider, string>();
@@ -157,11 +191,22 @@ export async function analyzeSkin(input: AnalyzeInput): Promise<AnalyzeOutput> {
     showSkinAge,
   });
 
+  const budget = analysisBudget(config, started, input.signal);
+
   if (config.provider === "xai") {
     const parts: XaiInputPart[] = [imagePart(prepared.jpeg)];
     if (prepared.overlay) parts.push(imagePart(prepared.overlay));
     parts.push({ type: "input_text", text: userText });
-    return analyzeWithXai({ input, config, system, parts, started, progress, sanitizeOpts });
+    return analyzeWithXai({
+      input,
+      config,
+      system,
+      parts,
+      started,
+      progress,
+      sanitizeOpts,
+      budget,
+    });
   }
 
   const client = input.client ?? getAnthropicClient(config);
@@ -203,7 +248,7 @@ export async function analyzeSkin(input: AnalyzeInput): Promise<AnalyzeOutput> {
             format: betaZodOutputFormat(SkinAnalysisSchema),
           },
         },
-        { signal: input.signal },
+        { signal: budget.signal },
       );
 
       let text = "";
@@ -249,9 +294,8 @@ export async function analyzeSkin(input: AnalyzeInput): Promise<AnalyzeOutput> {
       };
     } catch (err) {
       lastError = err;
-      if (err instanceof AnalysisError && err.code === "invalid_output" && attempt < MAX_ATTEMPTS)
-        continue;
-      if (err instanceof SyntaxError && attempt < MAX_ATTEMPTS) continue; // unparseable JSON
+      if (budget.expired()) throw timeoutError(err);
+      if (shouldRetry(err, attempt, budget)) continue;
       throw toAnalysisError(err);
     }
   }
@@ -267,12 +311,13 @@ async function analyzeWithXai(opts: {
   started: number;
   progress: (stage: ScanProgressStage) => void;
   sanitizeOpts: Parameters<typeof sanitizeAnalysis>[1];
+  budget: Budget;
 }): Promise<AnalyzeOutput> {
-  const { config, progress } = opts;
+  const { config, progress, budget } = opts;
   const usage = emptyUsage();
   let cost = 0;
   let lastError: unknown;
-  // Not streamed: progress advances once the request is sent and again when it returns.
+  // Streamed: stages advance as the JSON arrives (parameters → concerns → routine notes).
   progress("analysing_texture");
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
@@ -285,8 +330,10 @@ async function analyzeWithXai(opts: {
         schemaName: "skin_analysis",
         effort: config.analysisEffort,
         maxOutputTokens: 16000,
-        signal: opts.input.signal,
+        signal: budget.signal,
         fetchImpl: opts.input.fetchImpl,
+        onReasoning: () => progress("analysing_texture"),
+        onText: (text) => progress(stageFromPartialJson(text)),
       });
       usage.inputTokens += out.usage.inputTokens;
       usage.outputTokens += out.usage.outputTokens;
@@ -319,9 +366,8 @@ async function analyzeWithXai(opts: {
       };
     } catch (err) {
       lastError = err;
-      if (err instanceof AnalysisError && err.code === "invalid_output" && attempt < MAX_ATTEMPTS)
-        continue;
-      if (err instanceof SyntaxError && attempt < MAX_ATTEMPTS) continue;
+      if (budget.expired()) throw timeoutError(err);
+      if (shouldRetry(err, attempt, budget)) continue;
       throw toAnalysisError(err);
     }
   }

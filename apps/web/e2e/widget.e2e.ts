@@ -75,6 +75,7 @@ try {
     .locator("skin-scan")
     .locator("#ss-file")
     .setInputFiles({ name: "selfie.jpg", mimeType: "image/jpeg", buffer: image });
+  const photoAt = Date.now();
   await page
     .getByText(/Mapping facial zones|Analysing|Checking|Evaluating|Building/)
     .first()
@@ -88,7 +89,9 @@ try {
   await widget.getByText("All conditions together").waitFor({ timeout: 180_000 });
   await page.waitForTimeout(600);
   await shot(page, "4-results");
-  step("results rendered (Overview slide)");
+  step(
+    `results rendered (Overview slide), ${((Date.now() - photoAt) / 1000).toFixed(1)} s after the photo`,
+  );
   const layers = await widget.locator(".slide").first().locator("g.layer").count();
   if (layers < 1) throw new Error("no overlays on the Overview slide");
   step(`${layers} overlay layer(s) on the Overview slide`);

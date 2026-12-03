@@ -29,6 +29,12 @@ export interface XaiStructuredRequest {
   signal?: AbortSignal;
   /** Injected fetch (tests). */
   fetchImpl?: typeof fetch;
+  /**
+   * Streaming callbacks. When either is set the request is streamed (SSE): `onReasoning` fires
+   * when the model starts reasoning, `onText` with the full output text so far.
+   */
+  onReasoning?: () => void;
+  onText?: (textSoFar: string) => void;
 }
 
 export interface XaiStructuredResult {
@@ -108,6 +114,8 @@ export async function xaiStructured(req: XaiStructuredRequest): Promise<XaiStruc
   const body = {
     model: req.model,
     store: false,
+    // Streaming doesn't make the answer faster, but it lets the scan show real progress.
+    ...(req.onReasoning || req.onText ? { stream: true } : {}),
     max_output_tokens: req.maxOutputTokens,
     reasoning: { effort: xaiEffort(req.effort) },
     // Static system prompt first so xAI's automatic prompt cache can reuse it.
@@ -152,7 +160,10 @@ export async function xaiStructured(req: XaiStructuredRequest): Promise<XaiStruc
   }
   if (!res) throw new XaiApiError(0, "xAI network error", { cause: lastErr });
 
-  const json = (await res.json().catch(() => ({}))) as XaiResponseBody;
+  const streamed = res.ok && (res.headers.get("content-type") ?? "").includes("text/event-stream");
+  const json = streamed
+    ? await readStream(res, req, signal)
+    : ((await res.json().catch(() => ({}))) as XaiResponseBody);
   if (!res.ok) {
     const msg = typeof json.error === "string" ? json.error : json.error?.message;
     throw new XaiApiError(
@@ -202,6 +213,86 @@ export async function xaiStructured(req: XaiStructuredRequest): Promise<XaiStruc
     refused: refused || json.incomplete_details?.reason === "content_filter",
     truncated: json.status === "incomplete" && json.incomplete_details?.reason !== "content_filter",
   };
+}
+
+/**
+ * Reads a streamed Responses API answer (OpenAI-style SSE, verified live Dec 2026): reasoning
+ * summary deltas first, then `response.output_text.delta`, and a final `response.completed` /
+ * `response.incomplete` / `response.failed` event whose `response` is the same body the
+ * non-streamed call returns (output, status, usage with cost).
+ */
+async function readStream(
+  res: Response,
+  req: XaiStructuredRequest,
+  signal: AbortSignal,
+): Promise<XaiResponseBody> {
+  if (!res.body) throw new XaiApiError(0, "xAI stream has no body");
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  let text = "";
+  let reasoning = false;
+  // Assigned inside the closure; the cast stops TS narrowing it to `null`.
+  let final = null as XaiResponseBody | null;
+  const handle = (block: string) => {
+    const data = block
+      .split("\n")
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => l.slice(5).trimStart())
+      .join("\n");
+    if (!data || data === "[DONE]") return;
+    let ev: { type?: string; delta?: string; response?: XaiResponseBody; error?: unknown };
+    try {
+      ev = JSON.parse(data) as typeof ev;
+    } catch {
+      return;
+    }
+    const type = ev.type ?? "";
+    if (!reasoning && type.startsWith("response.reasoning")) {
+      reasoning = true;
+      req.onReasoning?.();
+    } else if (type === "response.output_text.delta" && ev.delta) {
+      text += ev.delta;
+      req.onText?.(text);
+    } else if (
+      (type === "response.completed" ||
+        type === "response.incomplete" ||
+        type === "response.failed") &&
+      ev.response
+    ) {
+      final = ev.response;
+    } else if (type === "error") {
+      const e = ev.error as { message?: string } | string | undefined;
+      throw new XaiApiError(
+        500,
+        `xAI stream error: ${String(typeof e === "string" ? e : e?.message).slice(0, 300)}`,
+      );
+    }
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value.replace(/\r\n/g, "\n");
+      let i: number;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        handle(buf.slice(0, i));
+        buf = buf.slice(i + 2);
+      }
+    }
+    if (buf.trim()) handle(buf);
+  } catch (err) {
+    if (signal.aborted || err instanceof XaiApiError) throw err;
+    throw new XaiApiError(0, "xAI stream interrupted", { cause: err });
+  }
+  if (!final) throw new XaiApiError(0, "xAI stream ended without a final response");
+  if (final.status === "failed") {
+    const e = final.error;
+    throw new XaiApiError(
+      500,
+      `xAI response failed: ${String(typeof e === "string" ? e : e?.message).slice(0, 300)}`,
+    );
+  }
+  return final;
 }
 
 function round6(n: number) {

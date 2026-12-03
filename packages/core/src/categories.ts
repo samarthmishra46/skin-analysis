@@ -10,13 +10,18 @@ import { CONCERNS } from "./concerns";
 import type { ParameterId } from "./parameters";
 import type { ConcernFinding, ParameterScore, Severity, SkinAnalysis } from "./schemas/analysis";
 
-/** Always shown, in this order (matches the reference design). */
+/** Always shown, in this order (related features sit next to each other). */
 export const CORE_CATEGORY_IDS = [
   "acne",
+  "blackheads",
   "wrinkles",
+  "fine_lines",
   "pigmentation",
+  "skin_tone",
   "pores",
+  "scars",
   "dark_circles",
+  "eye_bags",
   "oiliness",
   "redness",
   "texture",
@@ -33,13 +38,13 @@ export type CategoryId = ParameterId;
 
 /**
  * How a category's findings are drawn on the photo:
- * - boxes: a small square around each spot (acne)
- * - outline: zone outlines with a light fill (wrinkles)
- * - pins: dots plus a zone-name label (pigmentation)
+ * - boxes: a small square around each spot (acne, blackheads)
+ * - outline: zone outlines with a light fill (wrinkles, fine lines)
+ * - pins: dots plus a zone-name label (pigmentation, acne scars)
  * - scatter: many small dots spread over the flagged zones (pores)
- * - eye_ovals: dashed ovals on the under-eyes inside a box (dark circles)
+ * - eye_ovals: dashed ovals on the under-eyes inside a box (dark circles, eye bags)
  * - sheen: soft highlight over the zones (oiliness)
- * - tint: soft red wash over the zones (redness)
+ * - tint: soft colour wash over the zones (redness, skin tone)
  * - dotted: dotted zone outlines (texture, hydration, radiance, firmness)
  */
 export type OverlayStyle =
@@ -214,6 +219,76 @@ export const CATEGORIES: Record<CategoryId, CategoryDef> = {
       found: [
         "Peptides and a gentle retinol at night support firmer-looking skin.",
         "Daily sunscreen helps protect skin elasticity.",
+      ],
+    },
+  },
+  blackheads: {
+    id: "blackheads",
+    label: "Blackheads",
+    overlay: "boxes",
+    colour: "#f8fafc",
+    clearWord: "None",
+    tips: {
+      clear: ["Few blackheads visible. Keep cleansing gently, especially around the nose."],
+      found: [
+        "A salicylic acid (BHA) cleanser or toner 2–3 times a week helps clear blackheads.",
+        "Don't squeeze them; a weekly clay mask on the nose and chin helps keep pores clear.",
+      ],
+    },
+  },
+  eye_bags: {
+    id: "eye_bags",
+    label: "Eye Bags",
+    overlay: "eye_ovals",
+    colour: "#818cf8",
+    clearWord: "None",
+    tips: {
+      clear: ["Your under-eyes look smooth. A light eye cream keeps the area hydrated."],
+      found: [
+        "A cooling eye gel with caffeine in the morning can reduce visible puffiness.",
+        "Enough sleep, less salt late in the day and an extra pillow can help too.",
+      ],
+    },
+  },
+  fine_lines: {
+    id: "fine_lines",
+    label: "Fine Lines",
+    overlay: "outline",
+    colour: "#a5f3fc",
+    clearWord: "None",
+    tips: {
+      clear: ["Very few fine lines. Moisturiser and daily sunscreen keep skin smooth."],
+      found: [
+        "Hyaluronic acid and a peptide moisturiser plump the skin so fine lines look softer.",
+        "A gentle retinol or bakuchiol a few nights a week, plus sunscreen every morning.",
+      ],
+    },
+  },
+  skin_tone: {
+    id: "skin_tone",
+    label: "Skin Tone",
+    overlay: "tint",
+    colour: "#d97706",
+    clearWord: "Even",
+    tips: {
+      clear: ["Your skin tone looks even. Daily sunscreen helps keep it that way."],
+      found: [
+        "Niacinamide or vitamin C used daily helps even out the overall skin tone.",
+        "Broad-spectrum sunscreen every day prevents uneven tanning.",
+      ],
+    },
+  },
+  scars: {
+    id: "scars",
+    label: "Acne Scars",
+    overlay: "pins",
+    colour: "#fb7185",
+    clearWord: "None",
+    tips: {
+      clear: ["No noticeable acne scars. Avoid picking spots to keep it that way."],
+      found: [
+        "A gentle AHA exfoliant and niacinamide can soften the look of shallow marks over time.",
+        "Deeper scars respond best to in-clinic treatments; a dermatologist can advise.",
       ],
     },
   },
